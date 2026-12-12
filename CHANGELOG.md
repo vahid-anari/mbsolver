@@ -9,8 +9,8 @@ then gives the release its own DOI.
 - `three_level.solve_1d(..., scheme="trapezoid")`: the second-order scheme for the three-level
   model (Λ, V and ladder): trapezoid rule in z for each allowed field, RK4 in t with the fields
   linear over the step and the pumps and relaxation times at the stage times, two fixed-point
-  sweeps per point. Measured order 2.0 in all three configurations. The default stays `"euler"`
-  (results unchanged).
+  sweeps per point. Measured order 2.0 in all three configurations; a point costs about 2.2
+  times an Euler point. The default stays `"euler"` (results unchanged).
 - `three_level.estimate_error` and `three_level.suggest_grid`, as in the two-level model; the
   error of a run is the larger relative error of the two allowed exit intensities `E_ij²`.
 - The Richardson estimate and the grid search moved into one private module shared by both

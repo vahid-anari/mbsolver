@@ -18,56 +18,84 @@ from __future__ import annotations
 import numpy as np
 from numba import njit
 
-from mbsolver.three_level._kernel_1d import _derivs
+from mbsolver.three_level._kernel_1d import LAMBDA, V
 
 
 @njit(inline="always", nogil=True, cache=True)
-def _rk4_linear_E(config, v0, v1, v2, v3, v4, init, e0, e1,
-                  pa0, pah, pa1, pb0, pbh, pb1, ta0, tah, ta1, tb0, tbh, tb1,
-                  t2_0, t2_h, t2_1, dt):
-    """One RK4 step on [t_j, t_{j+1}] with the fields linear from ``e0`` to ``e1``.
+def _derivs(config, na, nb, R21, R31, R32, kna, knb, kR21, kR31, kR32,
+            na_0, nb_0, R21_0, R31_0, R32_0, E21, E31, E32,
+            pump_a, pump_b, g1_a, g1_b, g2_21, g2_31, g2_32):
+    """Right-hand sides as ``_kernel_1d._derivs``, with relaxation *rates* (1/T) instead of
+    times, so that the stage-dependent relaxation needs no division."""
+    xa = na + kna
+    xb = nb + knb
+    x21 = R21 + kR21
+    x31 = R31 + kR31
+    x32 = R32 + kR32
+    W21 = 0.5 * E21 * x21
+    W31 = 0.5 * E31 * x31
+    W32 = 0.5 * E32 * x32
+    if config == LAMBDA:
+        n31, n32 = xa, xb
+        n21 = xa - xb
+        coh_a = -(2.0 * W31 + W32)
+        coh_b = -(W31 + 2.0 * W32)
+    elif config == V:
+        n21, n31 = xa, xb
+        n32 = xb - xa
+        coh_a = -(2.0 * W21 + W31)
+        coh_b = -(W21 + 2.0 * W31)
+    else:
+        n21, n32 = xa, xb
+        n31 = xa + xb
+        coh_a = -(2.0 * W21 - W32)
+        coh_b = -(2.0 * W32 - W21)
+    return (
+        coh_a - (xa - na_0) * g1_a + pump_a,
+        coh_b - (xb - nb_0) * g1_b + pump_b,
+        E21 * n21 + 0.5 * (E31 * x32 + E32 * x31) - (x21 - R21_0) * g2_21,
+        E31 * n31 + 0.5 * (E21 * x32 - E32 * x21) - (x31 - R31_0) * g2_31,
+        E32 * n32 - 0.5 * (E21 * x31 + E31 * x21) - (x32 - R32_0) * g2_32,
+    )
 
-    ``v0..v4`` = (na, nb, R21, R31, R32) at t_j; ``e0``, ``e1`` = (E21, E31, E32) at the
-    two ends; ``t2_*`` = the three dephasing times at the stage time. Returns the new values.
+
+@njit(inline="always", nogil=True, cache=True)
+def _step(config, v, j, init, e21a, e31a, e32a, e21b, e31b, e32b, pa, pa_m, pb, pb_m, ta, ta_m, tb, tb_m, t2, t2_m, dt):
+    """One RK4 step from column ``j`` of ``v`` = (na, nb, R21, R31, R32) to ``j + 1``.
+
+    The fields are linear from ``(e21a, e31a, e32a)`` to ``(e21b, e31b, e32b)`` = (E21, E31, E32) over the step; pumps
+    ``pa``, ``pb``, relaxation *rates* ``ta``, ``tb`` (1/T1) and dephasing rates ``t2`` (1/T2,
+    3 rows) are taken at the stage times: index ``j``, the midpoint arrays (``*_m``) and ``j + 1``.
+    Returns the five new values.
     """
+    x0, x1, x2, x3, x4 = v[0, j], v[1, j], v[2, j], v[3, j], v[4, j]
     n_a0, n_b0, r21_0, r31_0, r32_0 = init[0], init[1], init[2], init[3], init[4]
-    m21 = 0.5 * (e0[0] + e1[0])
-    m31 = 0.5 * (e0[1] + e1[1])
-    m32 = 0.5 * (e0[2] + e1[2])
+    m21 = 0.5 * (e21a + e21b)
+    m31 = 0.5 * (e31a + e31b)
+    m32 = 0.5 * (e32a + e32b)
     h = 0.5 * dt
-    a1, b1, c1, d1, f1 = _derivs(config, v0, v1, v2, v3, v4, 0.0, 0.0, 0.0, 0.0, 0.0,
-                                 n_a0, n_b0, r21_0, r31_0, r32_0, e0[0], e0[1], e0[2],
-                                 pa0, pb0, ta0, tb0, t2_0[0], t2_0[1], t2_0[2])
-    a2, b2, c2, d2, f2 = _derivs(config, v0, v1, v2, v3, v4,
+    a1, b1, c1, d1, f1 = _derivs(config, x0, x1, x2, x3, x4, 0.0, 0.0, 0.0, 0.0, 0.0,
+                                 n_a0, n_b0, r21_0, r31_0, r32_0, e21a, e31a, e32a,
+                                 pa[j], pb[j], ta[j], tb[j], t2[0, j], t2[1, j], t2[2, j])
+    a2, b2, c2, d2, f2 = _derivs(config, x0, x1, x2, x3, x4,
                                  h * a1, h * b1, h * c1, h * d1, h * f1,
                                  n_a0, n_b0, r21_0, r31_0, r32_0, m21, m31, m32,
-                                 pah, pbh, tah, tbh, t2_h[0], t2_h[1], t2_h[2])
-    a3, b3, c3, d3, f3 = _derivs(config, v0, v1, v2, v3, v4,
+                                 pa_m[j], pb_m[j], ta_m[j], tb_m[j], t2_m[0, j], t2_m[1, j], t2_m[2, j])
+    a3, b3, c3, d3, f3 = _derivs(config, x0, x1, x2, x3, x4,
                                  h * a2, h * b2, h * c2, h * d2, h * f2,
                                  n_a0, n_b0, r21_0, r31_0, r32_0, m21, m31, m32,
-                                 pah, pbh, tah, tbh, t2_h[0], t2_h[1], t2_h[2])
-    a4, b4, c4, d4, f4 = _derivs(config, v0, v1, v2, v3, v4,
+                                 pa_m[j], pb_m[j], ta_m[j], tb_m[j], t2_m[0, j], t2_m[1, j], t2_m[2, j])
+    k = j + 1
+    a4, b4, c4, d4, f4 = _derivs(config, x0, x1, x2, x3, x4,
                                  dt * a3, dt * b3, dt * c3, dt * d3, dt * f3,
-                                 n_a0, n_b0, r21_0, r31_0, r32_0, e1[0], e1[1], e1[2],
-                                 pa1, pb1, ta1, tb1, t2_1[0], t2_1[1], t2_1[2])
+                                 n_a0, n_b0, r21_0, r31_0, r32_0, e21b, e31b, e32b,
+                                 pa[k], pb[k], ta[k], tb[k], t2[0, k], t2[1, k], t2[2, k])
     dt6 = dt / 6.0
-    return (v0 + dt6 * (a1 + 2.0 * a2 + 2.0 * a3 + a4),
-            v1 + dt6 * (b1 + 2.0 * b2 + 2.0 * b3 + b4),
-            v2 + dt6 * (c1 + 2.0 * c2 + 2.0 * c3 + c4),
-            v3 + dt6 * (d1 + 2.0 * d2 + 2.0 * d3 + d4),
-            v4 + dt6 * (f1 + 2.0 * f2 + 2.0 * f3 + f4))
-
-
-@njit(nogil=True, cache=True)
-def _step(config, v, j, init, e0, e1, pump_a, pump_b, t1_a, t1_b, t2,
-          pump_a_mid, pump_b_mid, t1_a_mid, t1_b_mid, t2_mid, dt):
-    """RK4 step from column ``j`` of ``v`` with the fields ``e0`` -> ``e1``; returns the 5 values."""
-    return _rk4_linear_E(config, v[0, j], v[1, j], v[2, j], v[3, j], v[4, j], init, e0, e1,
-                         pump_a[j], pump_a_mid[j], pump_a[j + 1],
-                         pump_b[j], pump_b_mid[j], pump_b[j + 1],
-                         t1_a[j], t1_a_mid[j], t1_a[j + 1],
-                         t1_b[j], t1_b_mid[j], t1_b[j + 1],
-                         t2[:, j], t2_mid[:, j], t2[:, j + 1], dt)
+    return (x0 + dt6 * (a1 + 2.0 * a2 + 2.0 * a3 + a4),
+            x1 + dt6 * (b1 + 2.0 * b2 + 2.0 * b3 + b4),
+            x2 + dt6 * (c1 + 2.0 * c2 + 2.0 * c3 + c4),
+            x3 + dt6 * (d1 + 2.0 * d2 + 2.0 * d3 + d4),
+            x4 + dt6 * (f1 + 2.0 * f2 + 2.0 * f3 + f4))
 
 
 @njit(nogil=True, cache=True)
@@ -88,6 +116,9 @@ def solve_kernel(config, t, dt, z, dz, n_z_planes, init, field_in, pump_a, pump_
     z_planes = np.linspace(0.0, 1.0, n_z_planes)
     z_plane_indices = np.rint(z_planes * (nz - 1)).astype(np.int64)
     h = 0.5 * dz
+    # rates instead of times: no division inside the RK4 stages
+    t1_a, t1_b, t2 = 1.0 / t1_a, 1.0 / t1_b, 1.0 / t2
+    t1_a_mid, t1_b_mid, t2_mid = 1.0 / t1_a_mid, 1.0 / t1_b_mid, 1.0 / t2_mid
 
     v_old = np.empty((5, nt), dtype=np.float64)
     v_new = np.empty((5, nt), dtype=np.float64)
@@ -106,8 +137,8 @@ def solve_kernel(config, t, dt, z, dz, n_z_planes, init, field_in, pump_a, pump_
         for k in range(3):
             e0[k] = E_old[k, j]
             e1[k] = E_old[k, j + 1]
-        s = _step(config, v_old, j, init, e0, e1, pump_a, pump_b, t1_a, t1_b, t2,
-                  pump_a_mid, pump_b_mid, t1_a_mid, t1_b_mid, t2_mid, dt)
+        s = _step(config, v_old, j, init, e0[0], e0[1], e0[2], e1[0], e1[1], e1[2], pump_a, pump_a_mid, pump_b, pump_b_mid,
+                  t1_a, t1_a_mid, t1_b, t1_b_mid, t2, t2_mid, dt)
         for m in range(5):
             v_old[m, j + 1] = s[m]
     v_result[0] = v_old
@@ -125,12 +156,12 @@ def solve_kernel(config, t, dt, z, dz, n_z_planes, init, field_in, pump_a, pump_
                 base[k] = E_old[k, j + 1] + h * eta[k] * v_old[2 + k, j + 1]
                 e1[k] = e0[k]
             for _ in range(n_iter):
-                s = _step(config, v_new, j, init, e0, e1, pump_a, pump_b, t1_a, t1_b, t2,
-                          pump_a_mid, pump_b_mid, t1_a_mid, t1_b_mid, t2_mid, dt)
+                s = _step(config, v_new, j, init, e0[0], e0[1], e0[2], e1[0], e1[1], e1[2], pump_a, pump_a_mid, pump_b, pump_b_mid,
+                          t1_a, t1_a_mid, t1_b, t1_b_mid, t2, t2_mid, dt)
                 for k in range(3):
                     e1[k] = base[k] + h * eta[k] * s[2 + k]
-            s = _step(config, v_new, j, init, e0, e1, pump_a, pump_b, t1_a, t1_b, t2,
-                      pump_a_mid, pump_b_mid, t1_a_mid, t1_b_mid, t2_mid, dt)
+            s = _step(config, v_new, j, init, e0[0], e0[1], e0[2], e1[0], e1[1], e1[2], pump_a, pump_a_mid, pump_b, pump_b_mid,
+                      t1_a, t1_a_mid, t1_b, t1_b_mid, t2, t2_mid, dt)
             for m in range(5):
                 v_new[m, j + 1] = s[m]
             for k in range(3):
