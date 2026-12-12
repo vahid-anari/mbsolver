@@ -35,12 +35,16 @@ from typing import Optional, Sequence, Tuple, Union
 
 import numpy as np
 
+from mbsolver import _grid_error
+from mbsolver._grid_error import ErrorEstimate, GridSuggestion
 from mbsolver.grids import grids_1d
 from mbsolver.profiles import Pulse, Steps, evaluate
 from mbsolver.three_level._kernel_1d import LADDER, LAMBDA, V, solve_kernel
+from mbsolver.three_level._kernel_1d_trapezoid import solve_kernel as _solve_kernel_trapezoid
 from mbsolver.three_level.scales import scaling
 
-__all__ = ["CONFIGS", "Result", "solve_1d", "scaling"]
+__all__ = ["CONFIGS", "ErrorEstimate", "GridSuggestion", "Result", "estimate_error", "scaling",
+           "solve_1d", "suggest_grid"]
 
 #: Allowed transitions of each configuration, as ``(a, b)``.
 CONFIGS = {"lambda": ("31", "32"), "v": ("21", "31"), "ladder": ("21", "32")}
@@ -142,6 +146,7 @@ def solve_1d(
         field31_in: Profile = None,
         field32_in: Profile = None,
         n_planes: int = 2,
+        scheme: str = "euler",
 ) -> Result:
     """Solve the three-level Maxwell-Bloch equations in one dimension.
 
@@ -167,6 +172,12 @@ def solve_1d(
         field21_in, field31_in, field32_in: Fields entering at ``z = 0``: a :class:`Pulse`,
             a number or ``None``.
         n_planes: Number of evenly spaced z planes to return, from 0 to 1 (<= ``nz``).
+        scheme: ``"euler"`` (default, the scheme of earlier versions: explicit step in z,
+            RK4 in t with the fields, pumps and relaxation times held at the start of each
+            step; first order) or ``"trapezoid"`` (trapezoid rule in z, fields linear in
+            time over the RK4 step, pumps and relaxation times at the stage times, two
+            fixed-point sweeps for the field-matter coupling; second order in Δz and Δt),
+            as in :func:`mbsolver.two_level.solve_1d`.
 
     Returns:
         A :class:`Result`.
@@ -180,6 +191,7 @@ def solve_1d(
     """
     if config not in CONFIGS:
         raise ValueError(f"config must be one of {sorted(CONFIGS)}, got {config!r}")
+    _grid_error.check_scheme(scheme)
     nt, nz, n_planes = int(nt), int(nz), int(n_planes)
     if nt < 2 or nz < 2:
         raise ValueError("nt and nz must be at least 2")
@@ -233,8 +245,18 @@ def solve_1d(
     t2_arr = np.array([t2[p] for p in _PAIRS])
     eta = np.array([float(given["eta"][p]) if p in allowed else 0.0 for p in _PAIRS])
 
-    v, E = solve_kernel(_CODES[config], t, dt, z, dz, n_planes, init, field_in,
-                        pumps[a], pumps[b], t1[a], t1[b], t2_arr, eta)
+    if scheme == "euler":
+        v, E = solve_kernel(_CODES[config], t, dt, z, dz, n_planes, init, field_in,
+                            pumps[a], pumps[b], t1[a], t1[b], t2_arr, eta)
+    else:
+        tm = 0.5 * (t[1:] + t[:-1])
+        pump_mid = {p: _sum(given["pump"][p], tm) for p in allowed}
+        t1_mid = {p: _times(f"t1_{p}", given["t1_"][p], tm) for p in allowed}
+        t2_mid = np.array([_times(f"t2_{p}", t2s[p], tm) for p in _PAIRS])
+        v, E = _solve_kernel_trapezoid(
+            _CODES[config], t, dt, z, dz, n_planes, init, field_in, pumps[a], pumps[b],
+            t1[a], t1[b], t2_arr, eta, pump_mid[a], pump_mid[b], t1_mid[a], t1_mid[b],
+            t2_mid, 2)
 
     na, nb = v[:, 0], v[:, 1]
     if config == "lambda":
@@ -258,3 +280,66 @@ def solve_1d(
         t1_21=t1["21"], t1_31=t1["31"], t1_32=t1["32"],
         t2_21=t2["21"], t2_31=t2["31"], t2_32=t2["32"],
     )
+
+
+def _exit_runner(scheme, params):
+    """``run(nz, nt) -> (t, I)`` with the exit intensities ``E_ij²`` of the two allowed fields."""
+    params = dict(params)
+    params.pop("n_planes", None)
+    allowed = CONFIGS[params["config"]]
+
+    def run(nz_, nt_):
+        res = solve_1d(nz=nz_, nt=nt_, n_planes=2, scheme=scheme, **params)
+        return res.time, np.array([getattr(res, f"e{p}")[-1] ** 2 for p in allowed])
+
+    return run
+
+
+def suggest_grid(*, nz: int, nt: int, tol: float = 0.01, scheme: str = "trapezoid",
+                 max_rounds: int = 3, **params) -> GridSuggestion:
+    """Suggest the smallest ``(nz, nt)`` for which :func:`solve_1d` meets an error tolerance.
+
+    As :func:`mbsolver.two_level.suggest_grid`, with the error of a run taken as the larger
+    of the relative errors of the two allowed fields' exit intensities ``E_ij²`` (each
+    relative to its own peak; a field that stays zero is left out).
+
+    Args:
+        nz, nt: First probe grid (rounded up to odd numbers).
+        tol: Target error, e.g. 0.01 for 1 %.
+        scheme: Scheme to suggest a grid for, as in :func:`solve_1d`.
+        max_rounds: Maximum number of probes (each is 3 runs).
+        **params: The other arguments of :func:`solve_1d` (``config`` included).
+
+    Returns:
+        A :class:`GridSuggestion`.
+    """
+    return _grid_error.suggest(_exit_runner(scheme, params), nz=nz, nt=nt, tol=tol,
+                               scheme=scheme, max_rounds=max_rounds)
+
+
+def estimate_error(*, nz: int, nt: int, scheme: str = "euler",
+                   exit_intensities: Optional[Sequence[np.ndarray]] = None,
+                   **params) -> ErrorEstimate:
+    """Estimate the discretisation error of ``solve_1d(nz=nz, nt=nt, scheme=scheme, **params)``.
+
+    As :func:`mbsolver.two_level.estimate_error` (Richardson's method in z and t, a run at
+    twice the steps near the stability limit), for the two allowed fields' exit
+    intensities ``E_ij²``: the larger of their relative errors.
+
+    Args:
+        nz, nt: Grid of the run.
+        scheme: ``"euler"`` or ``"trapezoid"``.
+        exit_intensities: The run's own exit intensities ``E_ij²`` of the two allowed
+            transitions, in the order of ``CONFIGS[config]`` (saves one run).
+        **params: The other arguments of :func:`solve_1d` (``config`` included).
+
+    Returns:
+        An :class:`ErrorEstimate`.
+    """
+    exit_ = None
+    if exit_intensities is not None:
+        exit_ = np.asarray(exit_intensities, dtype=float)
+        if exit_.shape != (2, int(nt)):
+            raise ValueError(f"exit_intensities must have shape (2, {nt}), got {exit_.shape}")
+    return _grid_error.estimate(_exit_runner(scheme, params), nz=nz, nt=nt, scheme=scheme,
+                                t_max=params.get("t_max", 1.0), exit_intensities=exit_)

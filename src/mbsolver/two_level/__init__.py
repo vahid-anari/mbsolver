@@ -23,6 +23,8 @@ from typing import Optional, Sequence, Union
 
 import numpy as np
 
+from mbsolver import _grid_error
+from mbsolver._grid_error import ErrorEstimate, GridSuggestion
 from mbsolver.grids import grids_1d
 from mbsolver.profiles import Pulse, Steps, evaluate
 from mbsolver.two_level._kernel_1d import solve_kernel
@@ -65,9 +67,7 @@ class Result:
 
 Profile = Union[None, float, Pulse, Steps]
 
-_ORDER = {"euler": 1, "trapezoid": 2}  # order of accuracy in Δz and Δt
-_SAFETY = 0.8  # suggest_grid aims at this fraction of tol
-_COARSE_LIMIT = 0.5  # estimate_error: beyond this a half-step comparison is redone with twice the steps
+_ORDER = _grid_error.ORDER  # order of accuracy in Δz and Δt
 
 
 def solve_1d(
@@ -229,35 +229,6 @@ def _prepare(*, t_max, nt, nz, t1, t2, theta0, w0, R0, pump, field_in, n_planes)
                 pump_t=pump_t, t1_t=t1_t, t2_t=t2_t, planes=planes)
 
 
-@dataclass(frozen=True)
-class GridSuggestion:
-    """Output of :func:`suggest_grid`.
-
-    Attributes:
-        nz, nt: Suggested grid: the smallest one whose estimated z and t errors are each at
-            most ``0.4 tol`` (together 80 % of ``tol``).
-        error_z, error_t: Estimated errors of the suggested grid in z and in t (relative to
-            the peak of the exit intensity), extrapolated from the last probe.
-        probe_nz, probe_nt: Grid of the last probe.
-        probe_error_z, probe_error_t: Estimated errors of the last probe.
-        runs: Number of :func:`solve_1d` runs made.
-        converged: ``True`` if the suggestion lies within a factor 2 of the last probe in
-            both directions (so the estimate is not an extrapolation far from measured
-            grids); ``False`` if ``max_rounds`` ran out first.
-    """
-
-    nz: int
-    nt: int
-    error_z: float
-    error_t: float
-    probe_nz: int
-    probe_nt: int
-    probe_error_z: float
-    probe_error_t: float
-    runs: int
-    converged: bool
-
-
 def suggest_grid(
         *,
         nz: int,
@@ -310,78 +281,14 @@ def suggest_grid(
         >>> res = solve_1d(nz=g.nz, nt=g.nt, t_max=60, eta=10.0, theta0=1e-3,
         ...                t1=30.0, t2=15.0, scheme="trapezoid")
     """
-    _check_scheme(scheme)
-    if not tol > 0:
-        raise ValueError("tol must be positive")
-    if int(max_rounds) < 1:
-        raise ValueError("max_rounds must be at least 1")
     params.pop("n_planes", None)
-    order = _ORDER[scheme]
-    factor = 2.0 ** order - 1.0
-    target = _SAFETY * 0.5 * float(tol)  # each of the z and t errors
-
-    def odd(n):
-        n = max(3, int(math.ceil(n)))
-        return n if n % 2 else n + 1
-
     solver = solve_1d_adiabatic if adiabatic else solve_1d
 
-    def exit_intensity(nz_, nt_):
-        return solver(nz=nz_, nt=nt_, n_planes=2, scheme=scheme, **params).intensity[-1]
+    def run(nz_, nt_):
+        res = solver(nz=nz_, nt=nt_, n_planes=2, scheme=scheme, **params)
+        return res.time, res.intensity[-1:]
 
-    def needed(n, err):
-        """Points for which an error ``err`` at ``n`` points becomes ``target``."""
-        if err == 0.0:
-            return 3
-        return odd(1 + (n - 1) * (err / target) ** (1.0 / order))
-
-    nz, nt = odd(nz), odd(nt)
-    rounds = int(max_rounds)
-    for k in range(rounds):
-        fine = exit_intensity(nz, nt)
-        coarse_z = exit_intensity((nz - 1) // 2 + 1, nt)
-        coarse_t = exit_intensity(nz, (nt - 1) // 2 + 1)
-        peak = float(np.max(fine))
-        diffs = (float(np.max(np.abs(fine - coarse_z))),
-                 float(np.max(np.abs(fine[::2] - coarse_t))))
-        if not (math.isfinite(peak) and all(math.isfinite(d) for d in diffs)):
-            err_z = err_t = math.inf
-            nz_s, nt_s = odd(2 * nz - 1), odd(2 * nt - 1)
-            converged = False
-        else:
-            err_z, err_t = ((d / factor / peak if peak > 0.0 else 0.0) for d in diffs)
-            nz_s, nt_s = needed(nz, err_z), needed(nt, err_t)
-            converged = all(n - 1 <= 2 * (n_s - 1) and n_s - 1 <= 2 * (n - 1)
-                            for n, n_s in ((nz, nz_s), (nt, nt_s)))
-        if converged or k == rounds - 1:
-            break
-        # next probe: the suggestion, but at most 8 times finer per round
-        nz, nt = min(nz_s, odd(8 * (nz - 1) + 1)), min(nt_s, odd(8 * (nt - 1) + 1))
-
-    def scaled(err, n, n_s):
-        return err * ((n - 1) / (n_s - 1)) ** order
-
-    return GridSuggestion(nz=nz_s, nt=nt_s, error_z=scaled(err_z, nz, nz_s),
-                          error_t=scaled(err_t, nt, nt_s), probe_nz=nz, probe_nt=nt,
-                          probe_error_z=err_z, probe_error_t=err_t, runs=3 * (k + 1),
-                          converged=converged)
-
-
-@dataclass(frozen=True)
-class ErrorEstimate:
-    """Estimated discretisation error of one :func:`solve_1d` run (see :func:`estimate_error`).
-
-    Errors are ``max_t |I(t) - I_exact(t)| / max_t I(t)`` for the exit intensity.
-
-    Attributes:
-        error: Total estimate, ``error_z + error_t``.
-        error_z: Part from the z steps.
-        error_t: Part from the t steps.
-    """
-
-    error: float
-    error_z: float
-    error_t: float
+    return _grid_error.suggest(run, nz=nz, nt=nt, tol=tol, scheme=scheme, max_rounds=max_rounds)
 
 
 def estimate_error(
@@ -426,77 +333,25 @@ def estimate_error(
         >>> est.error < 0.01
         True
     """
-    _check_scheme(scheme)
-    nz, nt = int(nz), int(nt)
-    if nz < 5 or nt < 5:
-        raise ValueError("nz and nt must be at least 5 to estimate the error")
     params.pop("n_planes", None)
-    order = _ORDER[scheme]
-    factor = 2.0 ** order - 1.0
-
     solver = solve_1d_adiabatic if adiabatic else solve_1d
 
     def run(nz_, nt_):
         res = solver(nz=nz_, nt=nt_, n_planes=2, scheme=scheme, **params)
-        return res.time, res.intensity[-1]
+        return res.time, res.intensity[-1:]
 
-    if intensity_exit is None:
-        t, fine = run(nz, nt)
-    else:
-        fine = np.asarray(intensity_exit, dtype=float)
-        t = np.linspace(0.0, float(params["t_max"]), nt)
-        if fine.shape != (nt,):
-            raise ValueError(f"intensity_exit must have nt = {nt} values, got shape {fine.shape}")
-    peak = float(np.max(fine))
-    if not math.isfinite(peak):
-        return ErrorEstimate(math.nan, math.nan, math.nan)
-    if peak <= 0.0:
-        return ErrorEstimate(0.0, 0.0, 0.0)
-
-    def finite_max(diff):
-        return float(np.max(diff)) if np.all(np.isfinite(diff)) else math.inf
-
-    # z: compare with half the steps; if that run is unstable or far off (a coarse run near
-    # its stability limit gives meaningless differences), compare with twice the steps
-    _, coarse_z = run((nz - 1) // 2 + 1, nt)
-    err_z = finite_max(np.abs(fine - coarse_z)) / factor / peak
-    if not err_z <= _COARSE_LIMIT:
-        _, finer_z = run(2 * (nz - 1) + 1, nt)
-        err_z = finite_max(np.abs(fine - finer_z)) * 2.0 ** order / factor / peak
-
-    # t: every second point when nt is odd; otherwise interpolated with cubics (error ∝ Δt⁴)
-    t_half, coarse_t = run(nz, (nt - 1) // 2 + 1)
-    if (nt - 1) % 2 == 0:
-        diff_t = np.abs(fine[::2] - coarse_t)
-    else:
-        diff_t = np.abs(_cubic_interp(t_half, t, fine) - coarse_t)
-    err_t = finite_max(diff_t) / factor / peak
-    if not err_t <= _COARSE_LIMIT:
-        _, finer_t = run(nz, 2 * (nt - 1) + 1)
-        err_t = finite_max(np.abs(fine - finer_t[::2])) * 2.0 ** order / factor / peak
-
-    if not (math.isfinite(err_z) and math.isfinite(err_t)):
-        return ErrorEstimate(math.nan, math.nan, math.nan)
-    return ErrorEstimate(err_z + err_t, err_z, err_t)
+    exit_ = None
+    if intensity_exit is not None:
+        exit_ = np.asarray(intensity_exit, dtype=float)
+        if exit_.shape != (int(nt),):
+            raise ValueError(f"intensity_exit must have nt = {nt} values, got shape {exit_.shape}")
+        exit_ = exit_[None]
+    return _grid_error.estimate(run, nz=nz, nt=nt, scheme=scheme, t_max=params.get("t_max", 1.0),
+                                exit_intensities=exit_)
 
 
-def _cubic_interp(x_new, x, y):
-    """Cubic (4-point Lagrange) interpolation of ``y`` on the uniform grid ``x`` at ``x_new``."""
-    n = len(x)
-    h = (x[-1] - x[0]) / (n - 1)
-    u = (np.asarray(x_new) - x[0]) / h
-    i = np.clip(np.floor(u).astype(int) - 1, 0, n - 4)
-    s = u - i  # position within the 4 points i, i+1, i+2, i+3 (0..3)
-    w0 = -(s - 1) * (s - 2) * (s - 3) / 6
-    w1 = s * (s - 2) * (s - 3) / 2
-    w2 = -s * (s - 1) * (s - 3) / 2
-    w3 = s * (s - 1) * (s - 2) / 6
-    return w0 * y[i] + w1 * y[i + 1] + w2 * y[i + 2] + w3 * y[i + 3]
-
-
-def _check_scheme(scheme):
-    if scheme not in _ORDER:
-        raise ValueError(f'scheme must be "euler" or "trapezoid", got {scheme!r}')
+_check_scheme = _grid_error.check_scheme
+_cubic_interp = _grid_error.cubic_interp
 
 
 def _profiles(t, pump, t1, t2):

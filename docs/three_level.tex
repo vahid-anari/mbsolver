@@ -424,6 +424,19 @@ zero.
   \code{mbsolver.three\_level.solve\_1d}: fourth-order Runge--Kutta in
   $\tau$ at each $\xi$, and an explicit step in $\xi$ for the fields. They
   hold unchanged when the relaxation times depend on time.
+
+  With \code{scheme="trapezoid"} the solver uses the second-order scheme of
+  the two-level model (\code{two\_level.pdf}, section \emph{Numerical
+  Schemes}): the trapezoid rule in $\xi$ for each allowed field,
+  $\tE_{ij,i} = \tE_{ij,i-1} + \tfrac{\Delta\xi}{2}\,\eta_{ij}(R_{ij,i-1} + R_{ij,i})$;
+  in $\tau$ Runge--Kutta with the fields linear over the step and the pumps and
+  relaxation times at the stage times; and two fixed-point sweeps per point for
+  the coupling of the fields and the coherences at the new time. It is second
+  order in $\Delta\xi$ and $\Delta\tau$ (the default \code{"euler"} is first
+  order) and needs far fewer points for the same accuracy.
+  \code{three\_level.estimate\_error} and \code{three\_level.suggest\_grid} work
+  as in the two-level model, with the error taken as the larger of the
+  relative errors of the two allowed exit intensities $\tE_{ij}^2$.
 \end{notebox}
 
 % ══════════════════════════════════════════════════════════════════════════════

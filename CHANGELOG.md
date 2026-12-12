@@ -4,6 +4,20 @@ Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/m
 Pushing a tag publishes a GitHub Release with that version's notes, and Zenodo
 then gives the release its own DOI.
 
+## Unreleased
+
+- `three_level.solve_1d(..., scheme="trapezoid")`: the second-order scheme for the three-level
+  model (Λ, V and ladder): trapezoid rule in z for each allowed field, RK4 in t with the fields
+  linear over the step and the pumps and relaxation times at the stage times, two fixed-point
+  sweeps per point. Measured order 2.0 in all three configurations. The default stays `"euler"`
+  (results unchanged).
+- `three_level.estimate_error` and `three_level.suggest_grid`, as in the two-level model; the
+  error of a run is the larger relative error of the two allowed exit intensities `E_ij²`.
+- The Richardson estimate and the grid search moved into one private module shared by both
+  models (`mbsolver._grid_error`); `two_level.ErrorEstimate` and `two_level.GridSuggestion` are
+  the same classes as before.
+- `three_level.pdf`: the second-order scheme and the error estimate.
+
 ## 0.9.0 — 2026-12-12
 
 - `two_level.solve_1d(..., scheme="trapezoid")`: a second-order scheme. Trapezoid rule in z,

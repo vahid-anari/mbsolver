@@ -148,7 +148,8 @@ def test_trapezoid_checks_relaxation_times_between_grid_points():
                  t1=Steps(y=[1.0, -1.0, 1.0], x0=[4.25, 4.75], w=[0.0, 0.0]), scheme="trapezoid")
 
 
-def test_three_level_has_no_scheme():
-    with pytest.raises(TypeError):
+def test_three_level_checks_its_scheme():
+    with pytest.raises(ValueError):
         three_level.solve_1d(config="lambda", t_max=10, nt=11, nz=5, n_init=(0.1, 0.1, 0.8),
-                             eta31=1.0, eta32=1.0, scheme="trapezoid")
+                             eta31=1.0, eta32=1.0, t1_31=1.0, t1_32=1.0, t2_31=1.0, t2_32=1.0,
+                             scheme="rk4")

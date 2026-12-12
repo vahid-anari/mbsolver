@@ -201,8 +201,19 @@ times take numbers or `Steps`, pumps and entrance fields `Pulse`s, numbers or
 lists, as in the two-level model. The result holds `time`, `z`, the fields
 `e21`, `e31`, `e32`, the differences `n21`, `n31`, `n32` and the coherences
 `r21`, `r31`, `r32` (shape `(n_planes, nt)`), and the inputs on the time grid.
-The three-level solver uses the Euler scheme of the two-level model (explicit step in `z`,
-RK4 in `t`); it has no `scheme` argument.
+The three-level solver has the same two schemes as the two-level model: `scheme="euler"`
+(default, results of earlier versions unchanged) and `scheme="trapezoid"` (second order in
+`z` and `t`). `three_level.estimate_error` and `three_level.suggest_grid` work as in the
+two-level model, judged by the larger relative error of the two allowed exit intensities:
+
+```python
+from mbsolver.three_level import suggest_grid
+
+case = dict(config="lambda", t_max=200, n_init=(0.3, 0.1, 0.6), eta31=8.0, eta32=12.0,
+            c31=1e-3, c32=1e-3, t1_31=60.0, t1_32=60.0, t2_31=20.0, t2_32=20.0)
+g = suggest_grid(nz=33, nt=201, tol=0.01, **case)                       # 253 × 1313
+res = solve_1d(**case, nz=g.nz, nt=g.nt, scheme="trapezoid")
+```
 
 Time is in units of a free time unit `T0`; each transition has
 `η_ij = T0 / T_R` with the cooperation time `T_R = 2ε0ħ / (n0 L k_ij |d_ij|²)`.
