@@ -22,6 +22,7 @@ import numpy as np
 from mbsolver.grids import grids_1d
 from mbsolver.profiles import Pulse, Steps, evaluate
 from mbsolver.two_level._kernel_1d import solve_kernel
+from mbsolver.two_level._kernel_1d_trapezoid import solve_kernel as _solve_kernel_trapezoid
 from mbsolver.two_level._kernel_adiabatic_1d import solve_kernel as _solve_kernel_adiabatic
 from mbsolver.two_level.scales import scaling
 
@@ -72,6 +73,7 @@ def solve_1d(
         pump: Union[Profile, Sequence[Profile]] = None,
         field_in: Profile = None,
         n_planes: int = 2,
+        scheme: str = "euler",
 ) -> Result:
     """Solve the two-level Maxwell-Bloch equations in one dimension.
 
@@ -88,6 +90,11 @@ def solve_1d(
         pump: Pump ``Λ(t)``: a :class:`Pulse`, a number, or a list of them (summed).
         field_in: Field ``A(t)`` entering at ``z = 0``: a :class:`Pulse`, a number or ``None``.
         n_planes: Number of evenly spaced z planes to return, from 0 to 1 (<= ``nz``).
+        scheme: ``"euler"`` (default): explicit Euler step in z, RK4 in t with A, Λ, T1, T2
+            held at the start of each step (first order). ``"trapezoid"``: trapezoid rule
+            in z, RK4 in t with A linear over the step and Λ, T1, T2 at the RK4 stage
+            times, field and coherence coupled by two fixed-point sweeps (second order in
+            Δz and Δt; the scheme of mbtransverse at F = ∞).
 
     Returns:
         A :class:`Result`.
@@ -97,10 +104,28 @@ def solve_1d(
         ...                t1=1.0, t2=0.5, pump=Pulse(a=0.1, x0=50, w=10))
         >>> exit_intensity, exit_coherence = res.intensity[-1], res.R[-1]
     """
+    if scheme not in ("euler", "trapezoid"):
+        raise ValueError(f'scheme must be "euler" or "trapezoid", got {scheme!r}')
     g = _prepare(t_max=t_max, nt=nt, nz=nz, t1=t1, t2=t2, theta0=theta0, w0=w0, R0=R0,
                  pump=pump, field_in=field_in, n_planes=n_planes)
-    w, intensity, R = solve_kernel(g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"],
-                                   g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"], float(eta))
+    if scheme == "euler":
+        w, intensity, R = solve_kernel(g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"],
+                                       g["R_z"], g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"],
+                                       float(eta))
+    else:
+        t = g["t"]
+        t_mid = 0.5 * (t[1:] + t[:-1])
+        pumps = pump if isinstance(pump, (list, tuple)) else [pump]
+        pump_mid = np.zeros_like(t_mid)
+        for p in pumps:
+            pump_mid = pump_mid + evaluate(p, t_mid)
+        t1_mid, t2_mid = evaluate(t1, t_mid), evaluate(t2, t_mid)
+        for name, arr in (("t1", t1_mid), ("t2", t2_mid)):
+            if np.any(arr <= 0):
+                raise ValueError(f"{name} must be positive")
+        w, intensity, R = _solve_kernel_trapezoid(
+            t, g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"], g["field_t"],
+            g["pump_t"], g["t1_t"], g["t2_t"], float(eta), pump_mid, t1_mid, t2_mid, 2)
     return Result(time=g["t"], z=g["planes"], intensity=intensity, w=w, pump=g["pump_t"],
                   field_in=g["field_t"], t1=g["t1_t"], t2=g["t2_t"], R=R)
 
