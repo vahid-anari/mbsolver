@@ -66,6 +66,7 @@ Profile = Union[None, float, Pulse, Steps]
 
 _ORDER = {"euler": 1, "trapezoid": 2}  # order of accuracy in Δz and Δt
 _SAFETY = 0.8  # suggest_grid aims at this fraction of tol
+_COARSE_LIMIT = 0.5  # estimate_error: beyond this a half-step comparison is redone with twice the steps
 
 
 def solve_1d(
@@ -390,8 +391,14 @@ def estimate_error(
             (saves one run).
         **params: The other arguments of :func:`solve_1d`. ``n_planes`` is ignored.
 
+    When a half-step run is not finite (the doubled step is beyond the scheme's stability
+    limit) or differs by more than 50 % of the peak, that direction is compared with a run at
+    twice the steps instead: the error is then the difference times ``2^p / (2^p - 1)``. This
+    costs about two full runs, but works near the stability limit.
+
     Returns:
-        An :class:`ErrorEstimate`; NaN entries when a run is not finite.
+        An :class:`ErrorEstimate`; NaN entries when the run itself (or the finer one) is not
+        finite.
 
     Raises:
         ValueError: If ``nz`` or ``nt`` is below 5 (the halved grids need at least 3 points).
@@ -407,7 +414,8 @@ def estimate_error(
     if nz < 5 or nt < 5:
         raise ValueError("nz and nt must be at least 5 to estimate the error")
     params.pop("n_planes", None)
-    factor = 2.0 ** _ORDER[scheme] - 1.0
+    order = _ORDER[scheme]
+    factor = 2.0 ** order - 1.0
 
     def run(nz_, nt_):
         res = solve_1d(nz=nz_, nt=nt_, n_planes=2, scheme=scheme, **params)
@@ -420,21 +428,36 @@ def estimate_error(
         t = np.linspace(0.0, float(params["t_max"]), nt)
         if fine.shape != (nt,):
             raise ValueError(f"intensity_exit must have nt = {nt} values, got shape {fine.shape}")
+    peak = float(np.max(fine))
+    if not math.isfinite(peak):
+        return ErrorEstimate(math.nan, math.nan, math.nan)
+    if peak <= 0.0:
+        return ErrorEstimate(0.0, 0.0, 0.0)
+
+    def finite_max(diff):
+        return float(np.max(diff)) if np.all(np.isfinite(diff)) else math.inf
+
+    # z: compare with half the steps; if that run is unstable or far off (a coarse run near
+    # its stability limit gives meaningless differences), compare with twice the steps
     _, coarse_z = run((nz - 1) // 2 + 1, nt)
+    err_z = finite_max(np.abs(fine - coarse_z)) / factor / peak
+    if not err_z <= _COARSE_LIMIT:
+        _, finer_z = run(2 * (nz - 1) + 1, nt)
+        err_z = finite_max(np.abs(fine - finer_z)) * 2.0 ** order / factor / peak
+
+    # t: every second point when nt is odd; otherwise interpolated with cubics (error ∝ Δt⁴)
     t_half, coarse_t = run(nz, (nt - 1) // 2 + 1)
-    # halved t grid: every second point when nt is odd; otherwise the run is interpolated onto
-    # it with cubics (error ∝ Δt⁴, below the error being estimated)
     if (nt - 1) % 2 == 0:
         diff_t = np.abs(fine[::2] - coarse_t)
     else:
         diff_t = np.abs(_cubic_interp(t_half, t, fine) - coarse_t)
-    peak = float(np.max(fine))
-    if not (math.isfinite(peak) and np.all(np.isfinite(coarse_z)) and np.all(np.isfinite(diff_t))):
+    err_t = finite_max(diff_t) / factor / peak
+    if not err_t <= _COARSE_LIMIT:
+        _, finer_t = run(nz, 2 * (nt - 1) + 1)
+        err_t = finite_max(np.abs(fine - finer_t[::2])) * 2.0 ** order / factor / peak
+
+    if not (math.isfinite(err_z) and math.isfinite(err_t)):
         return ErrorEstimate(math.nan, math.nan, math.nan)
-    if peak <= 0.0:
-        return ErrorEstimate(0.0, 0.0, 0.0)
-    err_z = float(np.max(np.abs(fine - coarse_z))) / factor / peak
-    err_t = float(np.max(diff_t)) / factor / peak
     return ErrorEstimate(err_z + err_t, err_z, err_t)
 
 

@@ -26,8 +26,9 @@ then gives the release its own DOI.
 - `two_level.estimate_error(nz=, nt=, scheme=, intensity_exit=None, **params)`: the same Richardson
   estimate for one given grid, as an `ErrorEstimate` (`error = error_z + error_t`, usually somewhat
   above the true error). Two extra runs at half the steps (about one full run together); works for
-  even grids too (the halved time grid is then interpolated with cubics). Separate from `solve_1d`,
-  so batches of runs pay nothing.
+  even grids too (the halved time grid is then interpolated with cubics). Near the stability limit,
+  where the half-step run blows up or is far off, that direction is compared with a run at twice
+  the steps instead. Separate from `solve_1d`, so batches of runs pay nothing.
 - `two_level.pdf`: new section "Numerical Schemes" (both schemes, the fixed-point coupling,
   orders of accuracy, a cost comparison and `suggest_grid`).
 - Tests: second-order convergence of the trapezoid scheme in z and t (with and without pump and

@@ -684,8 +684,11 @@ the trapezoid scheme needs 10--100 times fewer points in each direction for 1\,\
   \code{estimate\_error(nz=, nt=, scheme=, **params)} returns $E_z$, $E_\tau$ and
   $E_z + E_\tau$ for one given grid (two extra runs, about one full run together; the
   run's own exit intensity can be passed in). For an even $n_t$ the halved time grid is not
-  nested, and the run is interpolated onto it with cubics. The sum is usually somewhat
-  above the true error, as the two errors peak at different times or partly cancel.
+  nested, and the run is interpolated onto it with cubics. Near the stability limit the run
+  at $2\Delta$ can blow up (or differ by more than half the peak); that direction is then
+  compared with a run at $\Delta/2$, whose difference times $2^p/(2^p-1)$ is the error. The
+  sum is usually somewhat above the true error, as the two errors peak at different times
+  or partly cancel.
 \end{notebox}
 
 % ══════════════════════════════════════════════════════════════════════════════

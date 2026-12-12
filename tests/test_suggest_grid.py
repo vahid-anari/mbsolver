@@ -135,3 +135,13 @@ def test_estimate_error_halves_as_expected_for_second_order():
     coarse = estimate_error(**CASE, nz=33, nt=257, scheme="trapezoid")
     fine = estimate_error(**CASE, nz=65, nt=513, scheme="trapezoid")
     assert coarse.error / fine.error == pytest.approx(4, rel=0.3)
+
+
+def test_estimate_error_near_the_stability_limit(reference):
+    """nt = 21 is stable but nt = 11 is not: the t part is taken from a run at twice the steps."""
+    assert not np.all(np.isfinite(solve_1d(**CASE, nz=65, nt=11, scheme="trapezoid").intensity[-1]))
+    est = estimate_error(**CASE, nz=65, nt=21, scheme="trapezoid")
+    true = _error("trapezoid", 65, 21, reference)
+    assert np.isfinite(est.error)
+    assert 0.5 * true <= est.error <= 3.0 * true
+    assert np.isnan(estimate_error(**CASE, nz=65, nt=9, scheme="trapezoid").error)  # the run itself
