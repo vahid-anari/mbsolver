@@ -554,6 +554,135 @@ $\nu$, $\Gamma$, $\T$, $L$ and $n_0$ (Section~\ref{sec:code}).
 \end{notebox}
 
 % ══════════════════════════════════════════════════════════════════════════════
+\section{Numerical Schemes}
+\label{sec:schemes}
+
+\code{solve\_1d} integrates Eqs.~(\ref{eq:realw})--(\ref{eq:realA}) on the grids
+$z_i = i\,\Delta z$ ($i = 0, \dots, n_z - 1$, $\Delta z = 1/(n_z - 1)$) and
+$\tau_j = j\,\Delta\tau$ ($j = 0, \dots, n_t - 1$, $\Delta\tau = \tau_{\max}/(n_t - 1)$),
+with $w_i^j = w(z_i, \tau_j)$ and likewise $R_i^j$, $A_i^j$. In this section the
+primes are dropped ($A = A'$, $\tau = \tau'$, \dots) and the right-hand sides of
+Eqs.~(\ref{eq:realw})--(\ref{eq:realR}) are written
+\[
+  f(\tau, w, R; A) =
+  \begin{pmatrix}
+    A R - (w - w_0)/T_1(\tau) + \Lambda_n(\tau) \\
+    -A w - (R - R_0)/T_2(\tau)
+  \end{pmatrix}.
+\]
+Both schemes march plane by plane from $z = 0$, where $A_0^j$ is the given entrance
+field, and within each plane in time from $w_i^0 = w_0$, $R_i^0 = R_0$; only the
+previous plane is kept in memory. The argument \code{scheme} chooses between them.
+
+\subsection{Euler scheme (\code{scheme="euler"}, default)}
+
+The field takes an explicit Euler step in $z$, with the coherence of the previous plane,
+\begin{equation}
+  A_i^j = A_{i-1}^j - \eta\,\Delta z\, R_{i-1}^j ,
+  \label{eq:eulerA}
+\end{equation}
+and $(w, R)$ takes a fourth-order Runge--Kutta (RK4) step in $\tau$ in which the field
+and the profiles are held at their values at the start of the step:
+\begin{equation}
+  y_i^{j+1} = y_i^j + \frac{\Delta\tau}{6}\,(k_1 + 2k_2 + 2k_3 + k_4),
+  \qquad y = (w, R),
+  \label{eq:rk4}
+\end{equation}
+with $k_1 = f(\tau_j, y_i^j; A_i^j)$, $k_2 = f(\tau_j, y_i^j + \tfrac{\Delta\tau}{2} k_1; A_i^j)$,
+$k_3 = f(\tau_j, y_i^j + \tfrac{\Delta\tau}{2} k_2; A_i^j)$,
+$k_4 = f(\tau_j, y_i^j + \Delta\tau\, k_3; A_i^j)$, where $f(\tau_j, \cdot)$ means $T_1$,
+$T_2$ and $\Lambda_n$ at $\tau_j$. Holding $A$, $T_1$, $T_2$ and $\Lambda_n$ fixed over
+the step makes the time step first order, and Eq.~(\ref{eq:eulerA}) is first order in
+$\Delta z$: the error is $C_z\,\Delta z + C_\tau\,\Delta\tau$. This is the scheme of
+all versions before 0.9.0, and \code{solve\_1d} keeps it as the default so that
+earlier results are reproduced exactly.
+
+\subsection{Trapezoid scheme (\code{scheme="trapezoid"})}
+
+The field takes a trapezoid step in $z$, with the coherence of both planes at the same time,
+\begin{equation}
+  A_i^{j+1} = A_{i-1}^{j+1} - \frac{\eta\,\Delta z}{2}\left(R_{i-1}^{j+1} + R_i^{j+1}\right),
+  \label{eq:trapA}
+\end{equation}
+(at $\tau = 0$ with $R_{i-1}^0 = R_i^0 = R_0$), and $(w, R)$ takes the RK4 step
+(\ref{eq:rk4}) with the field linear in time over the step and the profiles at the stage
+times:
+\begin{align*}
+  k_1 &= f(\tau_j,\; y_i^j;\; A_i^j), &
+  k_2 &= f(\tau_{j+\frac12},\; y_i^j + \tfrac{\Delta\tau}{2} k_1;\; \bar A), \\
+  k_3 &= f(\tau_{j+\frac12},\; y_i^j + \tfrac{\Delta\tau}{2} k_2;\; \bar A), &
+  k_4 &= f(\tau_{j+1},\; y_i^j + \Delta\tau\, k_3;\; A_i^{j+1}),
+\end{align*}
+with $\bar A = \tfrac12 (A_i^j + A_i^{j+1})$ and $\tau_{j+\frac12} = \tau_j + \Delta\tau/2$.
+Now $R_i^{j+1}$ depends on $A_i^{j+1}$ through $k_4$ and $\bar A$, and $A_i^{j+1}$ on
+$R_i^{j+1}$ through Eq.~(\ref{eq:trapA}). This local coupling is solved by fixed-point
+sweeps, starting from $A^{(0)} = A_i^j$:
+\begin{equation}
+  y^{(m)} = \mathrm{RK4}\big(y_i^j;\, A_i^j, A^{(m-1)}\big), \qquad
+  A^{(m)} = A_{i-1}^{j+1} - \frac{\eta\,\Delta z}{2}\left(R_{i-1}^{j+1} + R^{(m)}\right),
+  \qquad m = 1, 2,
+  \label{eq:fixedpoint}
+\end{equation}
+followed by a last RK4 step with $A_i^{j+1} = A^{(2)}$, which gives $y_i^{j+1}$. A change
+$\delta A$ of $A_i^{j+1}$ changes $R_i^{j+1}$ by about $-\tfrac12\Delta\tau\, w\,\delta A$, so
+each sweep shrinks the error of the field by a factor of about $\eta\,\Delta z\,\Delta\tau\,|w|/4$.
+From the initial error $|A_i^{j+1} - A_i^j| = O(\Delta\tau)$, two sweeps leave
+$O\big(\Delta\tau\,(\eta\,\Delta z\,\Delta\tau)^2\big)$, well below the truncation error.
+
+The trapezoid rule is second order in $\Delta z$; the linear interpolation of $A$ within
+the step and the stage-time profiles make the time step second order in $\Delta\tau$ (the
+interpolation error of $A$, $O(\Delta\tau^2)$, limits RK4's fourth order). The error is
+$C_z\,\Delta z^2 + C_\tau\,\Delta\tau^2$. For the small-signal gain of
+Section~\ref{sec:adiabatic} the trapezoid step gives the factor
+$(1 + h)/(1 - h)$ per step, $h = \tfrac12\eta T_2' w\,\Delta z$, which approaches
+$e^{\eta T_2' w \Delta z}$ to second order. With a sharp step (zero width) in $T_1$, $T_2$
+or $\Lambda_n$, or a zero-width pulse, between grid points, the profiles are no longer
+smooth over a step and the order in $\Delta\tau$ drops to one; a width of a few
+$\Delta\tau$ restores it.
+
+\subsection{Accuracy and cost}
+
+One trapezoid point costs three RK4 steps (two sweeps and the last step), about 2.6 times
+an Euler point, but the second order needs far fewer points. The table gives the cheapest
+grids for which the exit intensity is within 1\,\% of the peak of a converged reference
+(the $z$ and the $t$ error each below 1\,\%), for $\tau_{\max} = 60$, $\eta = 10$,
+$\theta_0 = 10^{-3}$, $T_2 = 15$ and (a) $T_1 = 30$, a superradiant burst with ringing,
+(b) as (a) with three pump pulses $0.05\,\mathrm{sech}^2((\tau - \tau_k)/2)$ at
+$\tau_k = 10, 25, 40$ and $T_1$ stepping from 30 to 5 at $\tau = 30$:
+\begin{center}
+\begin{tabular}{@{}llrr@{}}
+  \toprule
+  Case & Scheme & $n_z \times n_t$ & Time \\
+  \midrule
+  (a) & Euler     & $3494 \times 24176$  & 2.4\,s \\
+  (a) & trapezoid & $69 \times 448$      & 2.4\,ms \\
+  (b) & Euler     & $48000 \times 256001$ & 355\,s \\
+  (b) & trapezoid & $177 \times 582$     & 7.9\,ms \\
+  \bottomrule
+\end{tabular}
+\end{center}
+On an Apple-silicon Mac, case (a) takes 1.72\,s (Euler) and 1.6\,ms (trapezoid). Typically
+the trapezoid scheme needs 10--100 times fewer points in each direction for 1\,\% accuracy.
+
+\begin{notebox}
+  \code{suggest\_grid(nz=, nt=, tol=, scheme=, **params)} estimates the smallest grid for
+  an error \code{tol} of the exit intensity (relative to its peak). It runs a probe grid
+  $(n_z, n_t)$ (made odd), and the same with $2\Delta z$ and with $2\Delta\tau$. For a scheme
+  of order $p$ the errors of the probe in $z$ and $\tau$ are estimated as
+  \[
+    E_z = \frac{\max_\tau |I_{\Delta z} - I_{2\Delta z}|}{(2^p - 1)\,\max_\tau I_{\Delta z}},
+    \qquad
+    E_\tau = \frac{\max_\tau |I_{\Delta\tau} - I_{2\Delta\tau}|}{(2^p - 1)\,\max_\tau I_{\Delta\tau}}
+  \]
+  (Richardson extrapolation), and since each scales as $\Delta^p$ the suggested steps are
+  $\Delta z_* = \Delta z\,(0.4\,\mathrm{tol}/E_z)^{1/p}$ and likewise $\Delta\tau_*$: each
+  error $0.4\,\mathrm{tol}$, together $0.8\,\mathrm{tol}$. (For a bound on $E_z + E_\tau$
+  the equal split minimises $n_z n_t$.) If the suggested grid is more than a factor 2 finer
+  or coarser than the probe in either direction, it becomes the next probe. The cost is
+  about two to three runs on the suggested grid.
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
 \section{Adiabatic (Rate-Equation) Limit}
 \label{sec:adiabatic}
 
@@ -582,9 +711,10 @@ The term $T_2'A'^2 w$ is stimulated emission, which uses up the inversion, and
 $\eta T_2' w$ is the gain coefficient of the field: a weak field grows as
 $e^{\eta T_2' w z'}$ through an inverted medium. These are the rate equations of
 a maser amplifier.
-On the grid, the explicit step in $z'$ of both solvers gives a factor
+On the grid, the explicit (Euler) step in $z'$ of \code{solve\_1d\_adiabatic} and of
+\code{solve\_1d}'s default scheme gives a factor
 $1 + \eta T_2' w\,\Delta z'$ per step, which tends to the exponential as
-$\Delta z' \to 0$.
+$\Delta z' \to 0$ (for the trapezoid scheme see Section~\ref{sec:schemes}).
 
 The limit breaks down where the coherence has no time to follow: during the first
 few $T_2'$, when the full system still has $R = R_0$ while
@@ -614,10 +744,11 @@ full system for any $T_2'$. The limit needs a finite $T_2'$.
 
 \code{mbsolver.two\_level.solve\_1d} solves
 Eqs.~(\ref{eq:realw})--(\ref{eq:realA}) with fourth-order Runge--Kutta in
-$\tau'$ and an explicit step in $z'$. Its arguments and results map onto
+$\tau'$ and, by default, an explicit step in $z'$; \code{scheme="trapezoid"} selects the
+second-order scheme (Section~\ref{sec:schemes}). Its arguments and results map onto
 the symbols as follows (all dimensionless, times in units of $\T$).
 \code{solve\_1d\_adiabatic} (Section~\ref{sec:adiabatic}) takes the same
-arguments and returns the same result.
+arguments except \code{scheme} and returns the same result.
 
 \begin{center}
 \begin{tabular}{@{}lll@{}}
@@ -631,6 +762,7 @@ arguments and returns the same result.
   $\Lambda_n'$                & \code{pump} (\code{Pulse}, number, list) & \code{res.pump} \\
   $A'(0,\tau')$               & \code{field\_in}                    & \code{res.field\_in} \\
   $w(z',\tau')$               & ---                                 & \code{res.w} \\
+  Euler / trapezoid scheme    & \code{scheme}                       & --- \\
   $|A'(z',\tau')|^2$          & ---                                 & \code{res.intensity} \\
   $R(z',\tau')$               & ---                                 & \code{res.R} \\
   \bottomrule

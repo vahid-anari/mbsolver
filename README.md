@@ -67,11 +67,59 @@ plt.show()
 | `pump` | Λ(t): a `Pulse`, a number, or a list of them (summed) |
 | `field_in` | A(t) at z = 0: a `Pulse`, a number, or `None` |
 | `n_planes` | number of evenly spaced z planes returned (default 2: entrance and exit) |
+| `scheme` | `"euler"` (default) or `"trapezoid"`; see [Numerical schemes](#numerical-schemes) |
 
 ### Result
 
 `res.time`, `res.z` (positions of the stored planes), `res.intensity`,
 `res.w` and `res.R` (shape `(n_planes, nt)`), `res.pump`, `res.field_in`, `res.t1`, `res.t2`.
+
+### Numerical schemes
+
+`solve_1d(..., scheme=...)` has two schemes for the same equations:
+
+- `"euler"` (default): explicit Euler step in `z`, `A_i = A_{i−1} − η R_{i−1} Δz`, and
+  fourth-order Runge-Kutta (RK4) in `t` with `A`, `Λ`, `T1`, `T2` held at the start of each
+  time step. First order in `Δz` and `Δt`. This is the scheme of all earlier versions, and
+  its results are unchanged (bit for bit).
+- `"trapezoid"`: trapezoid rule in `z`, `A_i = A_{i−1} − (Δz/2) η (R_{i−1} + R_i)`, and RK4
+  in `t` with `A` linear over the time step and `Λ`, `1/T1`, `1/T2` at the RK4 stage
+  times; the field and the coherence at each new point are coupled by two fixed-point
+  sweeps. Second order in `Δz` and `Δt`.
+
+A trapezoid step costs about 2.6 times an Euler step, but for the same accuracy it
+typically needs 10–100 times fewer points in each direction. Cheapest grids for 1 % of
+the peak exit intensity, for a superradiant burst with ringing (`t_max = 60`, `η = 10`,
+`θ0 = 10⁻³`, `T1 = 30`, `T2 = 15`), and the same with three pump pulses and a step of
+`T1` from 30 to 5:
+
+| case | scheme | `nz × nt` | time |
+|------|--------|-----------|------|
+| burst | `"euler"` | 3494 × 24176 | 2.4 s |
+| burst | `"trapezoid"` | 69 × 448 | 2.4 ms |
+| with pump and `T1` step | `"euler"` | 48000 × 256001 | 355 s |
+| with pump and `T1` step | `"trapezoid"` | 177 × 582 | 7.9 ms |
+
+(Times on a Linux cloud machine; the first case takes 1.72 s and 1.6 ms on an Apple-silicon Mac.)
+A sharp step (width 0) in `t1`, `t2` or `pump`, or a zero-width pulse, makes the trapezoid
+scheme first order in `t`; give them a width of a few `Δt`. The equations of both schemes
+are in the section "Numerical schemes" of [`docs/two_level.pdf`](docs/two_level.pdf).
+
+`suggest_grid` estimates the smallest grid for a given accuracy. It runs a probe grid,
+the same with half the `z` steps and with half the `t` steps, estimates the `z` and `t`
+errors of the exit intensity by Richardson extrapolation (with the scheme's order),
+and scales each to 40 % of `tol` (80 % together); if that grid is far from the probe, it
+probes again there (at most `max_rounds` probes of three runs each). It costs about two to
+three runs on the suggested grid:
+
+```python
+from mbsolver.two_level import solve_1d, suggest_grid
+
+case = dict(t_max=60, eta=10.0, theta0=1e-3, t1=30.0, t2=15.0)
+g = suggest_grid(nz=33, nt=201, tol=0.01, scheme="trapezoid", **case)   # first probe 33 × 201
+res = solve_1d(**case, nz=g.nz, nt=g.nt, scheme="trapezoid")            # 105 × 661
+g.error_z, g.error_t, g.runs, g.converged                               # estimates and cost
+```
 
 ### Adiabatic (rate-equation) limit
 
@@ -84,7 +132,7 @@ dA/dz = −η R0 + η T2 A w
 ```
 
 `solve_1d_adiabatic` takes the same arguments as `solve_1d` (with a finite
-`t2`) and returns the same result (`res.R` included, as from `solve_1d`), so the two can be compared
+`t2`, and without `scheme`: its `z` step is the Euler one) and returns the same result (`res.R` included, as from `solve_1d`), so the two can be compared
 directly. The limit differs from the full system during the first few `T2`
 and in bursts faster than `T2`; see the section on it in
 [`docs/two_level.pdf`](docs/two_level.pdf).
@@ -137,6 +185,8 @@ times take numbers or `Steps`, pumps and entrance fields `Pulse`s, numbers or
 lists, as in the two-level model. The result holds `time`, `z`, the fields
 `e21`, `e31`, `e32`, the differences `n21`, `n31`, `n32` and the coherences
 `r21`, `r31`, `r32` (shape `(n_planes, nt)`), and the inputs on the time grid.
+The three-level solver uses the Euler scheme of the two-level model (explicit step in `z`,
+RK4 in `t`); it has no `scheme` argument.
 
 Time is in units of a free time unit `T0`; each transition has
 `η_ij = T0 / T_R` with the cooperation time `T_R = 2ε0ħ / (n0 L k_ij |d_ij|²)`.
@@ -204,7 +254,10 @@ pytest
 
 The tests include a reference run that must match the solver of the Maxwell
 Bloch app (version 8.13) exactly, and physics checks (Bloch rotation at the
-entrance, relaxation balance, uncoupled propagation, small-signal gain). The three-level
+entrance, relaxation balance, uncoupled propagation, small-signal gain). The trapezoid scheme
+is checked for second-order convergence in `z` and `t` (also with pump and `T1` steps), for
+convergence to the same answer as the Euler scheme, and against a stored run; `suggest_grid`
+for meeting its tolerance. The three-level
 Λ case must match a stored run of the earlier Λ-only solver; all three configurations
 are checked for purity conservation, Bloch rotation and the reduction to the two-level
 model. `scaling`

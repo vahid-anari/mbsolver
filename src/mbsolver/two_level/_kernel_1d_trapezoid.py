@@ -6,7 +6,7 @@ Same equations and loop order (z outer, t inner; memory O(nt)) as ``_kernel_1d``
     dR/dt = -A w - (R - R0) / T2
     dA/dz = -η R
 
-Scheme (as mbtransverse's line kernel, at F = ∞):
+Scheme (docs/two_level.pdf, section "Numerical Schemes"):
 
 * z: trapezoid, ``A_i = A_{i-1} - (Δz/2) η (R_{i-1} + R_i)`` at the same time;
 * t: RK4 for (w, R) with A linear in time over the step (A_j, (A_j + A_{j+1})/2, A_{j+1}),

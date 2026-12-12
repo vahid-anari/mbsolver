@@ -29,8 +29,9 @@ def _steps(s):
     return Steps(y=s["y"], x0=s["x0"][1:], wl=s["wl"][1:], wr=s["wr"][1:])
 
 
-def test_matches_mb_solver_8_13():
-    """Same results as MB Solver 8.13's own solver for a reference case."""
+@pytest.mark.parametrize("scheme", [{}, {"scheme": "euler"}], ids=["default", "euler"])
+def test_matches_mb_solver_8_13(scheme):
+    """Same results as MB Solver 8.13's own solver for a reference case (the default scheme)."""
     p = json.loads((DATA / "reference_params.json").read_text())
     ref = np.load(DATA / "reference_two_level.npz")
     res = solve_1d(
@@ -40,6 +41,7 @@ def test_matches_mb_solver_8_13():
         field_in=_pulse(p["solve.bcs"]),
         t1=_steps(p["solve.t1"]), t2=_steps(p["solve.t2"]),
         n_planes=min(p["slice.z"]["arr_length"], p["solve.grid.nz"]),
+        **scheme,
     )
     for ours, theirs in (("time", "time"), ("intensity", "intensity"), ("w", "w"),
                          ("pump", "lambda_n"), ("field_in", "A0"), ("t1", "t1"), ("t2", "t2")):

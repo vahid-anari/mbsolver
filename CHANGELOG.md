@@ -4,6 +4,31 @@ Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/m
 Pushing a tag publishes a GitHub Release with that version's notes, and Zenodo
 then gives the release its own DOI.
 
+## 0.9.0 — unreleased
+
+- `two_level.solve_1d(..., scheme="trapezoid")`: a second-order scheme. Trapezoid rule in z,
+  `A_i = A_{i−1} − (Δz/2) η (R_{i−1} + R_i)`; RK4 in t with the field linear over the step and the
+  pump, `1/T1` and `1/T2` at the RK4 stage times; the field–coherence coupling at each point solved
+  by two fixed-point sweeps. Second order in Δz and Δt (the default Euler scheme is first order in
+  both). A point costs about 2.6 times an Euler point, but 1 % accuracy typically needs 10–100 times
+  fewer points per direction: for a superradiant burst (η = 10, T1 = 30, T2 = 15, t_max = 60)
+  69 × 448 points and 2.4 ms instead of 3494 × 24176 and 2.4 s; with three pump pulses and a step
+  of T1, 177 × 582 and 7.9 ms instead of 48000 × 256001 and 355 s. Sharp steps or zero-width
+  pulses lower the order in t to one; give them a width of a few Δt.
+- The default stays `scheme="euler"`: results of earlier versions are unchanged (bit for bit).
+  `solve_1d_adiabatic` and `three_level.solve_1d` keep the Euler step and have no `scheme`.
+- `two_level.suggest_grid(nz=, nt=, tol=0.01, scheme="trapezoid", **params)`: estimates the
+  smallest `(nz, nt)` for which the exit intensity is within `tol` of its converged value
+  (relative to its peak). Richardson estimates of the z and t errors from a probe grid and the
+  same with half the steps in each direction, scaled with the scheme's order; returns a
+  `GridSuggestion` with the grid, the estimated errors and the number of runs (about two to
+  three runs on the suggested grid).
+- `two_level.pdf`: new section "Numerical Schemes" (both schemes, the fixed-point coupling,
+  orders of accuracy, a cost comparison and `suggest_grid`).
+- Tests: second-order convergence of the trapezoid scheme in z and t (with and without pump and
+  T1 steps), Euler and trapezoid converging to the same answer, a stored trapezoid run, small-signal
+  gain, `suggest_grid`.
+
 ## 0.8.0 — 2026-11-17
 
 - **Breaking:** the two-level `scaling` moved from `mbsolver.scaling` to `mbsolver.two_level.scaling`,
