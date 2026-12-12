@@ -4,7 +4,7 @@ Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/m
 Pushing a tag publishes a GitHub Release with that version's notes, and Zenodo
 then gives the release its own DOI.
 
-## Unreleased
+## 0.10.0 — 2026-12-12
 
 - `three_level.solve_1d(..., scheme="trapezoid")`: the second-order scheme for the three-level
   model (Λ, V and ladder): trapezoid rule in z for each allowed field, RK4 in t with the fields
