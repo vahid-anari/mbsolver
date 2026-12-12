@@ -30,7 +30,8 @@ from mbsolver.two_level._kernel_1d_trapezoid import solve_kernel as _solve_kerne
 from mbsolver.two_level._kernel_adiabatic_1d import solve_kernel as _solve_kernel_adiabatic
 from mbsolver.two_level.scales import scaling
 
-__all__ = ["GridSuggestion", "Result", "scaling", "solve_1d", "solve_1d_adiabatic",
+__all__ = ["ErrorEstimate", "GridSuggestion", "Result", "estimate_error", "scaling", "solve_1d",
+           "solve_1d_adiabatic",
            "suggest_grid"]
 
 
@@ -348,6 +349,107 @@ def suggest_grid(
                           error_t=scaled(err_t, nt, nt_s), probe_nz=nz, probe_nt=nt,
                           probe_error_z=err_z, probe_error_t=err_t, runs=3 * (k + 1),
                           converged=converged)
+
+
+@dataclass(frozen=True)
+class ErrorEstimate:
+    """Estimated discretisation error of one :func:`solve_1d` run (see :func:`estimate_error`).
+
+    Errors are ``max_t |I(t) - I_exact(t)| / max_t I(t)`` for the exit intensity.
+
+    Attributes:
+        error: Total estimate, ``error_z + error_t``.
+        error_z: Part from the z steps.
+        error_t: Part from the t steps.
+    """
+
+    error: float
+    error_z: float
+    error_t: float
+
+
+def estimate_error(
+        *,
+        nz: int,
+        nt: int,
+        scheme: str = "euler",
+        intensity_exit: Optional[np.ndarray] = None,
+        **params,
+) -> ErrorEstimate:
+    """Estimate the discretisation error of ``solve_1d(nz=nz, nt=nt, scheme=scheme, **params)``.
+
+    Richardson's method, as in :func:`suggest_grid`: the run is compared with one at half the
+    z steps and one at half the t steps; for a scheme of order ``p`` the error in that direction
+    is the difference divided by ``2^p - 1``. The two extra runs cost about one run on the full
+    grid together. Not part of :func:`solve_1d`, so batches of runs pay nothing for it.
+
+    Args:
+        nz, nt: Grid of the run.
+        scheme: ``"euler"`` or ``"trapezoid"``, as in :func:`solve_1d`.
+        intensity_exit: The run's exit intensity ``res.intensity[-1]``, if already computed
+            (saves one run).
+        **params: The other arguments of :func:`solve_1d`. ``n_planes`` is ignored.
+
+    Returns:
+        An :class:`ErrorEstimate`; NaN entries when a run is not finite.
+
+    Raises:
+        ValueError: If ``nz`` or ``nt`` is below 5 (the halved grids need at least 3 points).
+
+    Example:
+        >>> est = estimate_error(nz=101, nt=801, scheme="trapezoid", t_max=60, eta=10.0,
+        ...                      theta0=1e-3, t1=30.0, t2=15.0)
+        >>> est.error < 0.01
+        True
+    """
+    _check_scheme(scheme)
+    nz, nt = int(nz), int(nt)
+    if nz < 5 or nt < 5:
+        raise ValueError("nz and nt must be at least 5 to estimate the error")
+    params.pop("n_planes", None)
+    factor = 2.0 ** _ORDER[scheme] - 1.0
+
+    def run(nz_, nt_):
+        res = solve_1d(nz=nz_, nt=nt_, n_planes=2, scheme=scheme, **params)
+        return res.time, res.intensity[-1]
+
+    if intensity_exit is None:
+        t, fine = run(nz, nt)
+    else:
+        fine = np.asarray(intensity_exit, dtype=float)
+        t = np.linspace(0.0, float(params["t_max"]), nt)
+        if fine.shape != (nt,):
+            raise ValueError(f"intensity_exit must have nt = {nt} values, got shape {fine.shape}")
+    _, coarse_z = run((nz - 1) // 2 + 1, nt)
+    t_half, coarse_t = run(nz, (nt - 1) // 2 + 1)
+    # halved t grid: every second point when nt is odd; otherwise the run is interpolated onto
+    # it with cubics (error ∝ Δt⁴, below the error being estimated)
+    if (nt - 1) % 2 == 0:
+        diff_t = np.abs(fine[::2] - coarse_t)
+    else:
+        diff_t = np.abs(_cubic_interp(t_half, t, fine) - coarse_t)
+    peak = float(np.max(fine))
+    if not (math.isfinite(peak) and np.all(np.isfinite(coarse_z)) and np.all(np.isfinite(diff_t))):
+        return ErrorEstimate(math.nan, math.nan, math.nan)
+    if peak <= 0.0:
+        return ErrorEstimate(0.0, 0.0, 0.0)
+    err_z = float(np.max(np.abs(fine - coarse_z))) / factor / peak
+    err_t = float(np.max(diff_t)) / factor / peak
+    return ErrorEstimate(err_z + err_t, err_z, err_t)
+
+
+def _cubic_interp(x_new, x, y):
+    """Cubic (4-point Lagrange) interpolation of ``y`` on the uniform grid ``x`` at ``x_new``."""
+    n = len(x)
+    h = (x[-1] - x[0]) / (n - 1)
+    u = (np.asarray(x_new) - x[0]) / h
+    i = np.clip(np.floor(u).astype(int) - 1, 0, n - 4)
+    s = u - i  # position within the 4 points i, i+1, i+2, i+3 (0..3)
+    w0 = -(s - 1) * (s - 2) * (s - 3) / 6
+    w1 = s * (s - 2) * (s - 3) / 2
+    w2 = -s * (s - 1) * (s - 3) / 2
+    w3 = s * (s - 1) * (s - 2) / 6
+    return w0 * y[i] + w1 * y[i + 1] + w2 * y[i + 2] + w3 * y[i + 3]
 
 
 def _check_scheme(scheme):

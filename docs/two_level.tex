@@ -680,6 +680,12 @@ the trapezoid scheme needs 10--100 times fewer points in each direction for 1\,\
   the equal split minimises $n_z n_t$.) If the suggested grid is more than a factor 2 finer
   or coarser than the probe in either direction, it becomes the next probe. The cost is
   about two to three runs on the suggested grid.
+
+  \code{estimate\_error(nz=, nt=, scheme=, **params)} returns $E_z$, $E_\tau$ and
+  $E_z + E_\tau$ for one given grid (two extra runs, about one full run together; the
+  run's own exit intensity can be passed in). For an even $n_t$ the halved time grid is not
+  nested, and the run is interpolated onto it with cubics. The sum is usually somewhat
+  above the true error, as the two errors peak at different times or partly cancel.
 \end{notebox}
 
 % ══════════════════════════════════════════════════════════════════════════════

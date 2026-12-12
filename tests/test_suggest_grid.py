@@ -104,3 +104,34 @@ def test_unstable_probe_is_refined():
     g = suggest_grid(nz=5, nt=9, max_rounds=8, **case)
     assert g.converged
     assert np.isfinite(g.error_t)
+
+
+# estimate_error ---------------------------------------------------------------
+
+from mbsolver.two_level import estimate_error  # noqa: E402
+
+
+@pytest.mark.parametrize("scheme, nz, nt", [("trapezoid", 33, 257), ("trapezoid", 40, 300),
+                                            ("trapezoid", 65, 513), ("euler", 201, 1601)])
+def test_estimate_error_is_close_to_the_true_error(scheme, nz, nt, reference):
+    est = estimate_error(**CASE, nz=nz, nt=nt, scheme=scheme)
+    true = _error(scheme, nz, nt, reference)
+    assert est.error == pytest.approx(est.error_z + est.error_t)
+    assert 0.7 * true <= est.error <= 3.0 * true
+
+
+def test_estimate_error_with_the_runs_own_intensity():
+    res = solve_1d(**CASE, nz=40, nt=300, scheme="trapezoid")
+    a = estimate_error(**CASE, nz=40, nt=300, scheme="trapezoid")
+    b = estimate_error(**CASE, nz=40, nt=300, scheme="trapezoid", intensity_exit=res.intensity[-1])
+    assert a == b
+    with pytest.raises(ValueError):
+        estimate_error(**CASE, nz=40, nt=300, scheme="trapezoid", intensity_exit=res.intensity[-1][:-1])
+    with pytest.raises(ValueError):
+        estimate_error(**CASE, nz=4, nt=300)
+
+
+def test_estimate_error_halves_as_expected_for_second_order():
+    coarse = estimate_error(**CASE, nz=33, nt=257, scheme="trapezoid")
+    fine = estimate_error(**CASE, nz=65, nt=513, scheme="trapezoid")
+    assert coarse.error / fine.error == pytest.approx(4, rel=0.3)

@@ -121,6 +121,19 @@ res = solve_1d(**case, nz=g.nz, nt=g.nt, scheme="trapezoid")            # 105 ×
 g.error_z, g.error_t, g.runs, g.converged                               # estimates and cost
 ```
 
+`estimate_error` gives the same estimate for one grid you already chose (two extra runs at half
+the steps, about one full run together; pass the run's exit intensity to save one more). It is a
+separate call, so a batch of runs pays nothing for it. The sum `error_z + error_t` is usually
+somewhat above the true error:
+
+```python
+from mbsolver.two_level import estimate_error
+
+res = solve_1d(**case, nz=101, nt=801, scheme="trapezoid")
+est = estimate_error(**case, nz=101, nt=801, scheme="trapezoid", intensity_exit=res.intensity[-1])
+est.error, est.error_z, est.error_t                                     # 0.70 %: true 0.44 %
+```
+
 ### Adiabatic (rate-equation) limit
 
 When `T2` is short compared with the times over which `A` and `w` change, the
