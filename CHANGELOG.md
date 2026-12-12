@@ -29,6 +29,11 @@ then gives the release its own DOI.
   even grids too (the halved time grid is then interpolated with cubics). Near the stability limit,
   where the half-step run blows up or is far off, that direction is compared with a run at twice
   the steps instead. Separate from `solve_1d`, so batches of runs pay nothing.
+- `two_level.solve_1d_adiabatic(..., scheme="trapezoid")`: the second-order scheme for the
+  adiabatic limit too. Trapezoid rule in z with two sweeps per plane; in t the exact step of the
+  linear `w` equation with its coefficients averaged over the two ends of the step (second order,
+  still stable for any Δt). Measured order 2.0 in z and t. The default stays `"euler"`
+  (results unchanged). `suggest_grid(..., adiabatic=True)` and `estimate_error(..., adiabatic=True)`.
 - `two_level.pdf`: new section "Numerical Schemes" (both schemes, the fixed-point coupling,
   orders of accuracy, a cost comparison and `suggest_grid`).
 - Tests: second-order convergence of the trapezoid scheme in z and t (with and without pump and

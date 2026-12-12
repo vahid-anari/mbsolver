@@ -58,3 +58,50 @@ def test_full_solver_returns_coherence():
 def test_infinite_t2_is_refused():
     with pytest.raises(ValueError, match="t2 must be finite"):
         solve_1d_adiabatic(**CASE, t2=math.inf)
+
+
+# second-order scheme -------------------------------------------------------------
+
+SCHEME_CASE = dict(t_max=200, eta=5.0, theta0=0.01, t1=1.0, t2=0.5, pump=Pulse(a=0.1, x0=50, w=10))
+
+
+@pytest.fixture(scope="module")
+def adiabatic_reference():
+    return solve_1d_adiabatic(**SCHEME_CASE, nz=1601, nt=16001, scheme="trapezoid").intensity[-1]
+
+
+def _adiabatic_error(scheme, nz, nt, ref):
+    r = solve_1d_adiabatic(**SCHEME_CASE, nz=nz, nt=nt, scheme=scheme).intensity[-1]
+    return np.max(np.abs(r - ref[::(16000 // (nt - 1))])) / ref.max()
+
+
+@pytest.mark.parametrize("scheme, order", [("euler", 1.0), ("trapezoid", 2.0)])
+def test_adiabatic_order_of_accuracy(scheme, order, adiabatic_reference):
+    e1 = _adiabatic_error(scheme, 101, 1001, adiabatic_reference)
+    e2 = _adiabatic_error(scheme, 201, 2001, adiabatic_reference)
+    assert math.log2(e1 / e2) == pytest.approx(order, abs=0.15)
+
+
+def test_adiabatic_trapezoid_is_far_more_accurate(adiabatic_reference):
+    assert _adiabatic_error("trapezoid", 51, 501, adiabatic_reference) < \
+        0.05 * _adiabatic_error("euler", 51, 501, adiabatic_reference)
+
+
+def test_adiabatic_default_is_unchanged():
+    a = solve_1d_adiabatic(**CASE, t2=0.5)
+    b = solve_1d_adiabatic(**CASE, t2=0.5, scheme="euler")
+    np.testing.assert_array_equal(a.intensity, b.intensity)
+    with pytest.raises(ValueError):
+        solve_1d_adiabatic(**CASE, t2=0.5, scheme="rk4")
+
+
+def test_adiabatic_error_estimate_and_grid(adiabatic_reference):
+    from mbsolver.two_level import estimate_error, suggest_grid
+    est = estimate_error(**SCHEME_CASE, nz=101, nt=1001, scheme="trapezoid", adiabatic=True)
+    true = _adiabatic_error("trapezoid", 101, 1001, adiabatic_reference)
+    assert 0.7 * true <= est.error <= 3.0 * true
+    g = suggest_grid(**SCHEME_CASE, nz=33, nt=201, tol=0.01, adiabatic=True)
+    res = solve_1d_adiabatic(**SCHEME_CASE, nz=g.nz, nt=g.nt, scheme="trapezoid")
+    t_ref = np.linspace(0.0, SCHEME_CASE["t_max"], len(adiabatic_reference))
+    ref = np.interp(res.time, t_ref, adiabatic_reference)
+    assert g.converged and np.max(np.abs(res.intensity[-1] - ref)) / ref.max() <= 0.01

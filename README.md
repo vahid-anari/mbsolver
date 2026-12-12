@@ -145,8 +145,11 @@ dA/dz = −η R0 + η T2 A w
 ```
 
 `solve_1d_adiabatic` takes the same arguments as `solve_1d` (with a finite
-`t2`, and without `scheme`: its `z` step is the Euler one) and returns the same result (`res.R` included, as from `solve_1d`), so the two can be compared
-directly. The limit differs from the full system during the first few `T2`
+`t2`) and returns the same result (`res.R` included, as from `solve_1d`), so the two can be
+compared directly. It has the same two schemes: `"euler"` (default) and `"trapezoid"`
+(trapezoid rule in `z`; in `t` the exact step of the linear `w` equation with its coefficients
+averaged over the step, second order and stable for any `Δt`). `suggest_grid` and
+`estimate_error` take `adiabatic=True` for it. The limit differs from the full system during the first few `T2`
 and in bursts faster than `T2`; see the section on it in
 [`docs/two_level.pdf`](docs/two_level.pdf).
 

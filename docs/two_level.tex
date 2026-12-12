@@ -745,6 +745,14 @@ full system for any $T_2'$. The limit needs a finite $T_2'$.
   A strong field makes $b\,\Delta\tau'$ large (a stiff equation) where
   Runge--Kutta would diverge; this step is stable for any $\Delta\tau'$.
   $R$ follows from Eq.~(\ref{eq:Radiab}) and is returned as \code{res.R}.
+
+  \code{scheme="trapezoid"} makes it second order in $\Delta z'$ and $\Delta\tau'$: the
+  field takes the trapezoid step of Section~\ref{sec:schemes},
+  $A'_i = A'_{i-1} - \tfrac{\Delta z'}{2}\,\eta\,(R_{i-1} + R_i)$, with two sweeps per plane,
+  and the exact step above uses $a$ and $b$ averaged over the two ends of the time step,
+  $\bar a = \tfrac12(a_n + a_{n+1})$, $\bar b = \tfrac12(b_n + b_{n+1})$ (the field is known
+  at both). It stays stable for any $\Delta\tau'$. \code{suggest\_grid} and
+  \code{estimate\_error} take \code{adiabatic=True}.
 \end{notebox}
 
 % ══════════════════════════════════════════════════════════════════════════════

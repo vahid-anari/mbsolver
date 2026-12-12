@@ -28,6 +28,7 @@ from mbsolver.profiles import Pulse, Steps, evaluate
 from mbsolver.two_level._kernel_1d import solve_kernel
 from mbsolver.two_level._kernel_1d_trapezoid import solve_kernel as _solve_kernel_trapezoid
 from mbsolver.two_level._kernel_adiabatic_1d import solve_kernel as _solve_kernel_adiabatic
+from mbsolver.two_level._kernel_adiabatic_1d_trapezoid import solve_kernel as _solve_kernel_adiabatic_trapezoid
 from mbsolver.two_level.scales import scaling
 
 __all__ = ["ErrorEstimate", "GridSuggestion", "Result", "estimate_error", "scaling", "solve_1d",
@@ -153,6 +154,7 @@ def solve_1d_adiabatic(
         pump: Union[Profile, Sequence[Profile]] = None,
         field_in: Profile = None,
         n_planes: int = 2,
+        scheme: str = "euler",
 ) -> Result:
     """Solve the adiabatic (rate-equation) limit of the two-level equations.
 
@@ -164,9 +166,14 @@ def solve_1d_adiabatic(
     The limit holds when ``T2`` is short compared with the times over which ``A`` and ``w``
     change; it differs from :func:`solve_1d` during the first few ``T2`` and in bursts faster
     than ``T2``. Same arguments and grids as :func:`solve_1d`, so the two can be compared
-    directly; ``t2`` must be finite. There is no ``scheme`` argument: the step in z is
-    the explicit (Euler) one, as ``solve_1d(scheme="euler")``. Derivation and numerical
-    scheme: ``docs/two_level.pdf``, section "Adiabatic (Rate-Equation) Limit".
+    directly; ``t2`` must be finite. Derivation and numerical schemes: ``docs/two_level.pdf``,
+    section "Adiabatic (Rate-Equation) Limit".
+
+    ``scheme``: ``"euler"`` (default, the scheme of earlier versions): explicit step in z, and
+    in t the exact step of the linear equation for ``w`` with its coefficients at the start of
+    the step; first order. ``"trapezoid"``: trapezoid rule in z with two sweeps per plane (as in
+    :func:`solve_1d`), and the exact step with the coefficients averaged over the two ends of the
+    step; second order in Δz and Δt, and as stable as the first-order step for a strong field.
 
     Raises:
         ValueError: As :func:`solve_1d`, and if ``t2`` is infinite anywhere.
@@ -178,11 +185,15 @@ def solve_1d_adiabatic(
     """
     g = _prepare(t_max=t_max, nt=nt, nz=nz, t1=t1, t2=t2, theta0=theta0, w0=w0, R0=R0,
                  pump=pump, field_in=field_in, n_planes=n_planes)
+    _check_scheme(scheme)
     if not np.all(np.isfinite(g["t2_t"])):
         raise ValueError("t2 must be finite in the adiabatic limit")
-    w, intensity, R = _solve_kernel_adiabatic(
-        g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"],
-        g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"], float(eta))
+    args = (g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"],
+            g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"], float(eta))
+    if scheme == "euler":
+        w, intensity, R = _solve_kernel_adiabatic(*args)
+    else:
+        w, intensity, R = _solve_kernel_adiabatic_trapezoid(*args, 2)
     return Result(time=g["t"], z=g["planes"], intensity=intensity, w=w, pump=g["pump_t"],
                   field_in=g["field_t"], t1=g["t1_t"], t2=g["t2_t"], R=R)
 
@@ -254,6 +265,7 @@ def suggest_grid(
         tol: float = 0.01,
         scheme: str = "trapezoid",
         max_rounds: int = 3,
+        adiabatic: bool = False,
         **params,
 ) -> GridSuggestion:
     """Suggest the smallest ``(nz, nt)`` for which :func:`solve_1d` meets an error tolerance.
@@ -276,6 +288,7 @@ def suggest_grid(
         tol: Target error (relative to the peak exit intensity), e.g. 0.01 for 1 %.
         scheme: Scheme to suggest a grid for, as in :func:`solve_1d`.
         max_rounds: Maximum number of probes (each is 3 runs: probe, half z, half t).
+        adiabatic: Suggest for :func:`solve_1d_adiabatic` instead of :func:`solve_1d`.
         **params: The other arguments of :func:`solve_1d` (``t_max``, ``eta``, ``t1``,
             ``t2``, ``theta0`` or ``w0``/``R0``, ``pump``, ``field_in``). ``n_planes`` is
             ignored (only the exit plane is compared).
@@ -311,8 +324,10 @@ def suggest_grid(
         n = max(3, int(math.ceil(n)))
         return n if n % 2 else n + 1
 
+    solver = solve_1d_adiabatic if adiabatic else solve_1d
+
     def exit_intensity(nz_, nt_):
-        return solve_1d(nz=nz_, nt=nt_, n_planes=2, scheme=scheme, **params).intensity[-1]
+        return solver(nz=nz_, nt=nt_, n_planes=2, scheme=scheme, **params).intensity[-1]
 
     def needed(n, err):
         """Points for which an error ``err`` at ``n`` points becomes ``target``."""
@@ -375,6 +390,7 @@ def estimate_error(
         nt: int,
         scheme: str = "euler",
         intensity_exit: Optional[np.ndarray] = None,
+        adiabatic: bool = False,
         **params,
 ) -> ErrorEstimate:
     """Estimate the discretisation error of ``solve_1d(nz=nz, nt=nt, scheme=scheme, **params)``.
@@ -389,6 +405,7 @@ def estimate_error(
         scheme: ``"euler"`` or ``"trapezoid"``, as in :func:`solve_1d`.
         intensity_exit: The run's exit intensity ``res.intensity[-1]``, if already computed
             (saves one run).
+        adiabatic: Estimate for :func:`solve_1d_adiabatic` instead of :func:`solve_1d`.
         **params: The other arguments of :func:`solve_1d`. ``n_planes`` is ignored.
 
     When a half-step run is not finite (the doubled step is beyond the scheme's stability
@@ -417,8 +434,10 @@ def estimate_error(
     order = _ORDER[scheme]
     factor = 2.0 ** order - 1.0
 
+    solver = solve_1d_adiabatic if adiabatic else solve_1d
+
     def run(nz_, nt_):
-        res = solve_1d(nz=nz_, nt=nt_, n_planes=2, scheme=scheme, **params)
+        res = solver(nz=nz_, nt=nt_, n_planes=2, scheme=scheme, **params)
         return res.time, res.intensity[-1]
 
     if intensity_exit is None:
