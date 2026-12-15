@@ -2,9 +2,12 @@
 
 Same equations and loop order (z outer, t inner; memory O(nt)) as ``_kernel_1d``::
 
-    dw/dt = A R - (w - w0) / T1 + Λ
-    dR/dt = -A w - (R - R0) / T2
+    dw/dt = A R - (w - w_eq) / T1 + Λ
+    dR/dt = -A w - (R - R_eq) / T2
     dA/dz = -η R
+
+with the initial values ``w0``, ``R0`` and the equilibrium values ``w_eq``, ``R_eq`` separate
+arguments (equal by default).
 
 Scheme (docs/two_level.pdf, section "Numerical Schemes"):
 
@@ -24,32 +27,32 @@ from numba import njit
 
 
 @njit(inline="always", nogil=True, cache=True)
-def _rk4_linear_A(w, R, a0, a1, w0, R0, g1_0, g1_h, g1_1, g2_0, g2_h, g2_1,
+def _rk4_linear_A(w, R, a0, a1, w_eq, R_eq, g1_0, g1_h, g1_1, g2_0, g2_h, g2_1,
                   l0, lh, l1, dt):
     """One RK4 step of (w, R) on [t_j, t_{j+1}], A linear from a0 to a1; returns (w, R)."""
     am = 0.5 * (a0 + a1)
     hdt = 0.5 * dt
-    k1w = a0 * R - (w - w0) * g1_0 + l0
-    k1R = -a0 * w - (R - R0) * g2_0
+    k1w = a0 * R - (w - w_eq) * g1_0 + l0
+    k1R = -a0 * w - (R - R_eq) * g2_0
     wa = w + hdt * k1w
     Ra = R + hdt * k1R
-    k2w = am * Ra - (wa - w0) * g1_h + lh
-    k2R = -am * wa - (Ra - R0) * g2_h
+    k2w = am * Ra - (wa - w_eq) * g1_h + lh
+    k2R = -am * wa - (Ra - R_eq) * g2_h
     wa = w + hdt * k2w
     Ra = R + hdt * k2R
-    k3w = am * Ra - (wa - w0) * g1_h + lh
-    k3R = -am * wa - (Ra - R0) * g2_h
+    k3w = am * Ra - (wa - w_eq) * g1_h + lh
+    k3R = -am * wa - (Ra - R_eq) * g2_h
     wa = w + dt * k3w
     Ra = R + dt * k3R
-    k4w = a1 * Ra - (wa - w0) * g1_1 + l1
-    k4R = -a1 * wa - (Ra - R0) * g2_1
+    k4w = a1 * Ra - (wa - w_eq) * g1_1 + l1
+    k4R = -a1 * wa - (Ra - R_eq) * g2_1
     dt6 = dt / 6.0
     return (w + dt6 * (k1w + 2.0 * k2w + 2.0 * k3w + k4w),
             R + dt6 * (k1R + 2.0 * k2R + 2.0 * k3R + k4R))
 
 
 @njit(nogil=True, cache=True)
-def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, A0, lambda_n, t1, t2, eta,
+def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, w_eq, R_eq, A0, lambda_n, t1, t2, eta,
                  lambda_mid, t1_mid, t2_mid, n_iter):
     """Advance the system over the grid (second-order scheme).
 
@@ -84,14 +87,14 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, A0, lambda_n, t1, t2, eta,
     R_result = np.empty((n_z_planes, nt), dtype=np.float64)
 
     # plane 0: field given
-    w0_0 = w0[0]
-    R0_0 = R0[0]
-    w_old[0], R_old[0] = w0_0, R0_0
+    w_old[0], R_old[0] = w0[0], R0[0]
     A_old[0] = A0[0]
+    w_eq_0 = w_eq[0]
+    R_eq_0 = R_eq[0]
     for j in range(nt - 1):
         A_old[j + 1] = A0[j + 1]
         w_old[j + 1], R_old[j + 1] = _rk4_linear_A(
-            w_old[j], R_old[j], A0[j], A0[j + 1], w0_0, R0_0,
+            w_old[j], R_old[j], A0[j], A0[j + 1], w_eq_0, R_eq_0,
             g1[j], g1m[j], g1[j + 1], g2[j], g2m[j], g2[j + 1],
             lambda_n[j], lambda_mid[j], lambda_n[j + 1], dt)
 
@@ -101,10 +104,11 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, A0, lambda_n, t1, t2, eta,
     p = 1
 
     for i in range(1, nz):
-        w0_i = w0[i]
         R0_i = R0[i]
-        w_new[0], R_new[0] = w0_i, R0_i
+        w_new[0], R_new[0] = w0[i], R0_i
         A_new[0] = A_old[0] - h_eta * (R_old[0] + R0_i)
+        w_eq_i = w_eq[i]
+        R_eq_i = R_eq[i]
 
         for j in range(nt - 1):
             w = w_new[j]
@@ -113,11 +117,11 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, A0, lambda_n, t1, t2, eta,
             base = A_old[j + 1] - h_eta * R_old[j + 1]
             a1 = a0
             for _ in range(n_iter):
-                wn, Rn = _rk4_linear_A(w, R, a0, a1, w0_i, R0_i,
+                wn, Rn = _rk4_linear_A(w, R, a0, a1, w_eq_i, R_eq_i,
                                        g1[j], g1m[j], g1[j + 1], g2[j], g2m[j], g2[j + 1],
                                        lambda_n[j], lambda_mid[j], lambda_n[j + 1], dt)
                 a1 = base - h_eta * Rn
-            wn, Rn = _rk4_linear_A(w, R, a0, a1, w0_i, R0_i,
+            wn, Rn = _rk4_linear_A(w, R, a0, a1, w_eq_i, R_eq_i,
                                    g1[j], g1m[j], g1[j + 1], g2[j], g2m[j], g2[j + 1],
                                    lambda_n[j], lambda_mid[j], lambda_n[j + 1], dt)
             w_new[j + 1] = wn

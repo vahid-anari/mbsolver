@@ -26,12 +26,13 @@ Dimensionless equations for the population inversion `w`, the coherence `R`
 and the field `A` along a medium `0 ≤ z ≤ 1`:
 
 ```
-dw/dt = A R − (w − w0) / T1 + Λ(t)
-dR/dt = −A w − (R − R0) / T2
+dw/dt = A R − (w − w_eq) / T1 + Λ(t)
+dR/dt = −A w − (R − R_eq) / T2
 dA/dz = −η R
 ```
 
-The field `A(t)` entering at `z = 0` is given; population and coherence are
+The medium starts from `w0`, `R0` and relaxes towards `w_eq`, `R_eq`; by default these
+are the initial values. The field `A(t)` entering at `z = 0` is given; population and coherence are
 advanced with fourth-order Runge-Kutta in time, the field step by step in `z`.
 The derivation from the two-level Hamiltonian is in
 [`docs/two_level.pdf`](docs/two_level.pdf).
@@ -62,7 +63,8 @@ plt.show()
 | `t_max`, `nt` | time grid from 0 to `t_max` with `nt` points |
 | `nz` | number of z points |
 | `eta` | coupling coefficient η |
-| `theta0`, or `w0` and `R0` | initial state (`w0 = cos θ0`, `R0 = sin θ0`); the medium also relaxes towards it |
+| `theta0`, or `w0` and `R0` | initial state (`w0 = cos θ0`, `R0 = sin θ0`) |
+| `w_eq`, `R_eq` | values `w` and `R` relax to with `T1` and `T2`: a finite number (e.g. `0`), or `None` (default) for the initial value |
 | `t1`, `t2` | relaxation times: a number or `Steps` (> 0, `math.inf` for none) |
 | `pump` | Λ(t): a `Pulse`, a number, or a list of them (summed) |
 | `field_in` | A(t) at z = 0: a `Pulse`, a number, or `None` |
@@ -137,12 +139,15 @@ est.error, est.error_z, est.error_t                                     # 0.70 %
 ### Adiabatic (rate-equation) limit
 
 When `T2` is short compared with the times over which `A` and `w` change, the
-coherence follows its steady state, `R = R0 − T2 A w`, and two equations remain:
+coherence follows its steady state, `R = R_eq − T2 A w`, and two equations remain:
 
 ```
-dw/dt = A R0 − T2 A² w − (w − w0) / T1 + Λ(t)
-dA/dz = −η R0 + η T2 A w
+dw/dt = A R_eq − T2 A² w − (w − w_eq) / T1 + Λ(t)
+dA/dz = −η R_eq + η T2 A w
 ```
+
+`w` starts from `w0`; the coherence is slaved to `R_eq`, so the initial `R0` enters only as
+the default of `R_eq`.
 
 `solve_1d_adiabatic` takes the same arguments as `solve_1d` (with a finite
 `t2`) and returns the same result (`res.R` included, as from `solve_1d`), so the two can be
@@ -281,7 +286,10 @@ pytest
 
 The tests include a reference run that must match the solver of the Maxwell
 Bloch app (version 8.13) exactly, and physics checks (Bloch rotation at the
-entrance, relaxation balance, uncoupled propagation, small-signal gain). The trapezoid scheme
+entrance, relaxation balance, uncoupled propagation, small-signal gain). With the default
+relaxation targets, both schemes of both two-level solvers must reproduce stored runs of 0.10.0
+bit for bit; relaxation to `w_eq`, `R_eq` is checked against the exact exponential decay (also
+with `Steps` of `T1`, `T2`) and for second-order convergence. The trapezoid scheme
 is checked for second-order convergence in `z` and `t` (also with pump and `T1` steps), for
 convergence to the same answer as the Euler scheme, and against a stored run; `suggest_grid`
 for meeting its tolerance. The three-level

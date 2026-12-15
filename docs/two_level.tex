@@ -211,19 +211,22 @@ derivatives of $A$ (SVEA), and using $k = \omega/c$:
 
 In practice the two-level medium is coupled to its environment, leading to
 population relaxation on a timescale $T_1$ and dephasing on a timescale $T_2$.
-These are added phenomenologically. A pump term $\Lambda_n$ drives the
-inversion away from its equilibrium value $w_0$, and the coherence relaxes
-toward its equilibrium value $R_0$. We also set the detuning $\Delta = 0$,
+These are added phenomenologically: the inversion relaxes toward its
+equilibrium value $w_\mathrm{eq}$ and is driven away from it by a pump term
+$\Lambda_n$, and the coherence relaxes toward its equilibrium value $R_\mathrm{eq}$.
+The equilibrium values are distinct from the initial state $w_0$, $R_0$
+(Section~\ref{sec:ic}); the solver takes $w_\mathrm{eq} = w_0$ and
+$R_\mathrm{eq} = R_0$ unless they are given (Section~\ref{sec:code}). We also set the detuning $\Delta = 0$,
 corresponding to exact resonance between the carrier and the atomic transition.
 The full Maxwell--Bloch system is:
 \begin{align}
   \pderiv{w}{t}
     &= \frac{i}{2\hbar}\bigl(dAR^* - d^*A^*R\bigr)
-       - \frac{w - w_0}{T_1}
+       - \frac{w - w_\mathrm{eq}}{T_1}
        + \Lambda_n,
   \label{eq:invSVEA}\\[4pt]
   \pderiv{R}{t}
-    &= - \frac{id}{\hbar}\,A\,w - \frac{R - R_0}{T_2},
+    &= - \frac{id}{\hbar}\,A\,w - \frac{R - R_\mathrm{eq}}{T_2},
   \label{eq:cohSVEA}\\[4pt]
   \pderiv{A}{z} + \frac{1}{c}\pderiv{A}{t}
     &= \frac{i\omega\,n_0 d^*}{2\epsilon_0 c}\,R.
@@ -251,11 +254,11 @@ coordinates is:
 \begin{align}
   \pderiv{w}{\tau}
     &= \frac{i}{2\hbar}\bigl(dAR^* - d^*A^*R\bigr)
-       - \frac{w - w_0}{T_1}
+       - \frac{w - w_\mathrm{eq}}{T_1}
        + \Lambda_n,
   \label{eq:invRet}\\[4pt]
   \pderiv{R}{\tau}
-    &= - \frac{id}{\hbar}\,A\,w - \frac{R-R_0}{T_2},
+    &= - \frac{id}{\hbar}\,A\,w - \frac{R-R_\mathrm{eq}}{T_2},
   \label{eq:cohRet}\\[4pt]
   \pderiv{A}{z}
     &= \frac{i\omega\,n_0 d^*}{2\epsilon_0 c}\,R.
@@ -317,11 +320,11 @@ units of $\T$:
 \begin{align}
   \pderiv{w}{\tau'}
     &= \operatorname{Re}(A'R^*)
-       - \frac{w - w_0}{T_1'}
+       - \frac{w - w_\mathrm{eq}}{T_1'}
        + \Lambda_n',
   \label{eq:dimw}\\[8pt]
   \pderiv{R}{\tau'}
-    &= -A'\,w - \frac{R-R_0}{T_2'},
+    &= -A'\,w - \frac{R-R_\mathrm{eq}}{T_2'},
   \label{eq:dimR}\\[8pt]
   \pderiv{A'}{z'}
     &= -\eta R.
@@ -354,18 +357,21 @@ units of $\T$:
   $T_R$                      & Cooperation time (Eq.~\ref{eq:TR})               & $\mathbb{R}^+$ & (s)   \\
   $\eta = \T/T_R$            & Dimensionless coupling parameter                 & $\mathbb{R}^+$ & ---   \\
   $\Lambda_n' = \T\Lambda_n$ & Dimensionless pump rate                          & $\mathbb{R}$   & ---   \\
-  $w_0$                      & Equilibrium inversion                            & $\mathbb{R}$   & ---   \\
+  $w_0$, $R_0$               & Initial inversion and coherence                  & $\mathbb{R}$, $\mathbb{C}$ & --- \\
+  $w_\mathrm{eq}$, $R_\mathrm{eq}$ & Equilibrium inversion and coherence             & $\mathbb{R}$, $\mathbb{C}$ & --- \\
   \bottomrule
 \end{tabular}
 \end{center}
 % ══════════════════════════════════════════════════════════════════════════════
 \section{Initial and Boundary Conditions}
+\label{sec:ic}
 
 \subsection{General case}
 
 The Maxwell--Bloch system~(\ref{eq:dimw})--(\ref{eq:dimA}) requires:
 \begin{itemize}
-  \item an \textbf{initial condition} for $R$ at $\tau' = 0$ for all $z'$,
+  \item an \textbf{initial condition} for $w$ and $R$ at $\tau' = 0$ for all $z'$,
+    $w(z', 0) = w_0$ and $R(z', 0) = R_0$,
   \item a \textbf{boundary condition} for $A'$ at $z' = 0$ for all $\tau'$.
 \end{itemize}
 The inversion $w$ is always real since $\rho_{11}$ and $\rho_{22}$ are real
@@ -377,9 +383,9 @@ We now show that under a natural choice of initial and boundary conditions,
 $R$ and $A'$ remain real for all $\tau'$ and $z'$, leading to a significant
 simplification.
 
-Suppose the initial condition for the coherence satisfies
+Suppose the initial and the equilibrium coherence are real,
 \begin{equation}
-  R(z', 0) \in \mathbb{R},
+  R(z', 0) = R_0 \in \mathbb{R}, \qquad R_\mathrm{eq} \in \mathbb{R},
 \end{equation}
 and the boundary field is real:
 \begin{equation}
@@ -397,10 +403,10 @@ $\operatorname{Re}(A'R^*) = A'R$, and the Maxwell--Bloch system reduces to:
 \begin{resultbox}
 \begin{align}
   \pderiv{w}{\tau'}
-    &= A'R - \frac{w - w_0}{T_1'} + \Lambda_n',
+    &= A'R - \frac{w - w_\mathrm{eq}}{T_1'} + \Lambda_n',
   \label{eq:realw}\\[8pt]
   \pderiv{R}{\tau'}
-    &= -A'\,w - \frac{R-R_0}{T_2'},
+    &= -A'\,w - \frac{R-R_\mathrm{eq}}{T_2'},
   \label{eq:realR}\\[8pt]
   \pderiv{A'}{z'}
     &= -\eta R.
@@ -411,7 +417,11 @@ $\operatorname{Re}(A'R^*) = A'R$, and the Maxwell--Bloch system reduces to:
 \begin{notebox}
   Equations~(\ref{eq:realw})--(\ref{eq:realA}) are entirely real and
   require no complex arithmetic. This is the system solved by
-  \code{mbsolver.two\_level.solve\_1d}. The equations hold unchanged when
+  \code{mbsolver.two\_level.solve\_1d}. The medium starts from $w_0$, $R_0$
+  and relaxes toward $w_\mathrm{eq}$, $R_\mathrm{eq}$; by default these are the
+  initial values, $w_\mathrm{eq} = w_0$ and $R_\mathrm{eq} = R_0$, and they can be
+  set separately (for example to 0, an empty medium without coherence).
+  The equations hold unchanged when
   the relaxation times depend on time, $T_1' = T_1'(\tau')$ and
   $T_2' = T_2'(\tau')$. Section~\ref{sec:code} lists the solver argument
   for each symbol.
@@ -548,7 +558,8 @@ $\nu$, $\Gamma$, $\T$, $L$ and $n_0$ (Section~\ref{sec:code}).
 
 \begin{notebox}
   Because the dimensionless equations~(\ref{eq:realw})--(\ref{eq:realA})
-  depend only on $\eta$, $T_1'$, $T_2'$, $w_0$, $R_0$, $\Lambda_n'$, and the
+  depend only on $\eta$, $T_1'$, $T_2'$, $w_0$, $R_0$, $w_\mathrm{eq}$, $R_\mathrm{eq}$,
+  $\Lambda_n'$, and the
   boundary field $A'(0,\tau')$, the same solver describes both
   electric-dipole and magnetic-dipole physics.
 \end{notebox}
@@ -566,8 +577,8 @@ Eqs.~(\ref{eq:realw})--(\ref{eq:realR}) are written
 \[
   f(\tau, w, R; A) =
   \begin{pmatrix}
-    A R - (w - w_0)/T_1(\tau) + \Lambda_n(\tau) \\
-    -A w - (R - R_0)/T_2(\tau)
+    A R - (w - w_\mathrm{eq})/T_1(\tau) + \Lambda_n(\tau) \\
+    -A w - (R - R_\mathrm{eq})/T_2(\tau)
   \end{pmatrix}.
 \]
 Both schemes march plane by plane from $z = 0$, where $A_0^j$ is the given entrance
@@ -699,7 +710,7 @@ When $T_2'$ is short compared with the times over which $A'$ and $w$ change,
 the coherence follows the field and the population without delay. Setting
 $\partial R/\partial\tau' = 0$ in Eq.~(\ref{eq:realR}) gives
 \begin{equation}
-  R = R_0 - T_2'\,A' w ,
+  R = R_\mathrm{eq} - T_2'\,A' w ,
   \label{eq:Radiab}
 \end{equation}
 and substituting it into Eqs.~(\ref{eq:realw}) and (\ref{eq:realA}) leaves two
@@ -708,10 +719,10 @@ equations, for $w$ and $A'$ only:
 \begin{resultbox}
 \begin{align}
   \pderiv{w}{\tau'}
-    &= A'R_0 - T_2'A'^2 w - \frac{w - w_0}{T_1'} + \Lambda_n',
+    &= A'R_\mathrm{eq} - T_2'A'^2 w - \frac{w - w_\mathrm{eq}}{T_1'} + \Lambda_n',
   \label{eq:adiabw}\\[8pt]
   \pderiv{A'}{z'}
-    &= -\eta R_0 + \eta\, T_2' A' w .
+    &= -\eta R_\mathrm{eq} + \eta\, T_2' A' w .
   \label{eq:adiabA}
 \end{align}
 \end{resultbox}
@@ -720,13 +731,17 @@ The term $T_2'A'^2 w$ is stimulated emission, which uses up the inversion, and
 $\eta T_2' w$ is the gain coefficient of the field: a weak field grows as
 $e^{\eta T_2' w z'}$ through an inverted medium. These are the rate equations of
 a maser amplifier.
+The inversion starts from $w(z', 0) = w_0$. The coherence is slaved to the field and
+the inversion by Eq.~(\ref{eq:Radiab}) at all times, $\tau' = 0$ included, so the
+initial coherence $R_0$ does not enter: it matters only as the default
+$R_\mathrm{eq} = R_0$.
 On the grid, the explicit (Euler) step in $z'$ of \code{solve\_1d\_adiabatic} and of
 \code{solve\_1d}'s default scheme gives a factor
 $1 + \eta T_2' w\,\Delta z'$ per step, which tends to the exponential as
 $\Delta z' \to 0$ (for the trapezoid scheme see Section~\ref{sec:schemes}).
 
 The limit breaks down where the coherence has no time to follow: during the first
-few $T_2'$, when the full system still has $R = R_0$ while
+few $T_2'$, when the full system still has $R \approx R_0$ while
 Eq.~(\ref{eq:Radiab}) applies the full gain at once, and in bursts faster than
 $T_2'$ (superradiant ringing). Late-time, slowly varying solutions agree with the
 full system for any $T_2'$. The limit needs a finite $T_2'$.
@@ -737,7 +752,7 @@ full system for any $T_2'$. The limit needs a finite $T_2'$.
   \code{solve\_1d}, with the same explicit step in $z'$. Over one time step
   $\Delta\tau'$ the field, $T_1'$, $T_2'$ and $\Lambda_n'$ are held fixed, so
   Eq.~(\ref{eq:adiabw}) is linear, $\partial w/\partial\tau' = a - b\,w$ with
-  $a = A'R_0 + w_0/T_1' + \Lambda_n'$ and $b = T_2'A'^2 + 1/T_1'$, and is
+  $a = A'R_\mathrm{eq} + w_\mathrm{eq}/T_1' + \Lambda_n'$ and $b = T_2'A'^2 + 1/T_1'$, and is
   advanced exactly:
   \[
     w(\tau' + \Delta\tau') = w + (a - b\,w)\,\frac{1 - e^{-b\Delta\tau'}}{b} .
@@ -765,7 +780,7 @@ $\tau'$ and, by default, an explicit step in $z'$; \code{scheme="trapezoid"} sel
 second-order scheme (Section~\ref{sec:schemes}). Its arguments and results map onto
 the symbols as follows (all dimensionless, times in units of $\T$).
 \code{solve\_1d\_adiabatic} (Section~\ref{sec:adiabatic}) takes the same
-arguments except \code{scheme} and returns the same result.
+arguments (with a finite $T_2'$) and returns the same result.
 
 \begin{center}
 \begin{tabular}{@{}lll@{}}
@@ -775,6 +790,7 @@ arguments except \code{scheme} and returns the same result.
   $\tau'$ grid, $z'$ grid    & \code{t\_max}, \code{nt}, \code{nz} & \code{res.time}, \code{res.z} \\
   $\eta$                      & \code{eta}                          & --- \\
   $w_0 = \cos\theta_0$, $R_0 = \sin\theta_0$ & \code{theta0}, or \code{w0} and \code{R0} & --- \\
+  $w_\mathrm{eq}$, $R_\mathrm{eq}$ & \code{w\_eq}, \code{R\_eq} (\code{None}: $w_0$, $R_0$) & --- \\
   $T_1'$, $T_2'$              & \code{t1}, \code{t2} (number or \code{Steps}) & \code{res.t1}, \code{res.t2} \\
   $\Lambda_n'$                & \code{pump} (\code{Pulse}, number, list) & \code{res.pump} \\
   $A'(0,\tau')$               & \code{field\_in}                    & \code{res.field\_in} \\

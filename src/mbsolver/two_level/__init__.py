@@ -3,12 +3,13 @@
 Dimensionless equations for population inversion ``w``, coherence ``R`` and
 field ``A`` along a 1-D medium ``0 <= z <= 1``::
 
-    dw/dt = A R - (w - w0) / T1 + Λ(t)
-    dR/dt = -A w - (R - R0) / T2
+    dw/dt = A R - (w - w_eq) / T1 + Λ(t)
+    dR/dt = -A w - (R - R_eq) / T2
     dA/dz = -η R
 
 with the field ``A(t, z=0)`` given at the entrance (:func:`solve_1d`), and their adiabatic
-limit ``R = R0 - T2 A w`` (:func:`solve_1d_adiabatic`).
+limit ``R = R_eq - T2 A w`` (:func:`solve_1d_adiabatic`). The medium starts from ``w0``, ``R0``
+and relaxes to ``w_eq``, ``R_eq``, which are the initial values unless given.
 
 :func:`solve_1d` has two numerical schemes: ``"euler"`` (default, first order) and
 ``"trapezoid"`` (second order in z and t, much smaller grids for the same accuracy);
@@ -18,6 +19,7 @@ limit ``R = R0 - T2 A w`` (:func:`solve_1d_adiabatic`).
 from __future__ import annotations
 
 import math
+import numbers
 from dataclasses import dataclass
 from typing import Optional, Sequence, Union
 
@@ -81,6 +83,8 @@ def solve_1d(
         theta0: Optional[float] = None,
         w0: Optional[float] = None,
         R0: Optional[float] = None,
+        w_eq: Optional[float] = None,
+        R_eq: Optional[float] = None,
         pump: Union[Profile, Sequence[Profile]] = None,
         field_in: Profile = None,
         n_planes: int = 2,
@@ -97,7 +101,10 @@ def solve_1d(
         t2: Coherence relaxation time, a number or :class:`Steps` (> 0; ``inf`` = none).
         theta0: Initial Bloch angle: ``w0 = cos θ0``, ``R0 = sin θ0``.
         w0, R0: Initial population and coherence, instead of ``theta0``.
-            The medium also relaxes towards these values.
+        w_eq: Population the medium relaxes to with ``T1`` (a finite number, e.g. 0);
+            ``None`` (default): the initial population ``w0``.
+        R_eq: Coherence the medium relaxes to with ``T2`` (a finite number, e.g. 0);
+            ``None`` (default): the initial coherence ``R0``.
         pump: Pump ``Λ(t)``: a :class:`Pulse`, a number, or a list of them (summed).
         field_in: Field ``A(t)`` entering at ``z = 0``: a :class:`Pulse`, a number or ``None``.
         n_planes: Number of evenly spaced z planes to return, from 0 to 1 (<= ``nz``).
@@ -124,18 +131,19 @@ def solve_1d(
     """
     _check_scheme(scheme)
     g = _prepare(t_max=t_max, nt=nt, nz=nz, t1=t1, t2=t2, theta0=theta0, w0=w0, R0=R0,
-                 pump=pump, field_in=field_in, n_planes=n_planes)
+                 w_eq=w_eq, R_eq=R_eq, pump=pump, field_in=field_in, n_planes=n_planes)
     if scheme == "euler":
         w, intensity, R = solve_kernel(g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"],
-                                       g["R_z"], g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"],
-                                       float(eta))
+                                       g["R_z"], g["w_eq_z"], g["R_eq_z"], g["field_t"],
+                                       g["pump_t"], g["t1_t"], g["t2_t"], float(eta))
     else:
         t = g["t"]
         t_mid = 0.5 * (t[1:] + t[:-1])
         pump_mid, t1_mid, t2_mid = _profiles(t_mid, pump, t1, t2)
         w, intensity, R = _solve_kernel_trapezoid(
-            t, g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"], g["field_t"],
-            g["pump_t"], g["t1_t"], g["t2_t"], float(eta), pump_mid, t1_mid, t2_mid, 2)
+            t, g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"], g["w_eq_z"],
+            g["R_eq_z"], g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"], float(eta), pump_mid,
+            t1_mid, t2_mid, 2)
     return Result(time=g["t"], z=g["planes"], intensity=intensity, w=w, pump=g["pump_t"],
                   field_in=g["field_t"], t1=g["t1_t"], t2=g["t2_t"], R=R)
 
@@ -151,6 +159,8 @@ def solve_1d_adiabatic(
         theta0: Optional[float] = None,
         w0: Optional[float] = None,
         R0: Optional[float] = None,
+        w_eq: Optional[float] = None,
+        R_eq: Optional[float] = None,
         pump: Union[Profile, Sequence[Profile]] = None,
         field_in: Profile = None,
         n_planes: int = 2,
@@ -158,10 +168,13 @@ def solve_1d_adiabatic(
 ) -> Result:
     """Solve the adiabatic (rate-equation) limit of the two-level equations.
 
-    Sets ``dR/dt = 0``, so ``R = R0 - T2 A w`` and only two equations are solved::
+    Sets ``dR/dt = 0``, so ``R = R_eq - T2 A w`` and only two equations are solved::
 
-        dw/dt = A R0 - T2 A² w - (w - w0) / T1 + Λ(t)
-        dA/dz = -η R0 + η T2 A w
+        dw/dt = A R_eq - T2 A² w - (w - w_eq) / T1 + Λ(t)
+        dA/dz = -η R_eq + η T2 A w
+
+    ``w`` starts from ``w0``; the coherence is slaved to ``R_eq``, so the initial ``R0`` (or
+    ``sin θ0``) enters only as the default of ``R_eq``.
 
     The limit holds when ``T2`` is short compared with the times over which ``A`` and ``w``
     change; it differs from :func:`solve_1d` during the first few ``T2`` and in bursts faster
@@ -184,12 +197,12 @@ def solve_1d_adiabatic(
         >>> exit_intensity, exit_coherence = res.intensity[-1], res.R[-1]
     """
     g = _prepare(t_max=t_max, nt=nt, nz=nz, t1=t1, t2=t2, theta0=theta0, w0=w0, R0=R0,
-                 pump=pump, field_in=field_in, n_planes=n_planes)
+                 w_eq=w_eq, R_eq=R_eq, pump=pump, field_in=field_in, n_planes=n_planes)
     _check_scheme(scheme)
     if not np.all(np.isfinite(g["t2_t"])):
         raise ValueError("t2 must be finite in the adiabatic limit")
-    args = (g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"],
-            g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"], float(eta))
+    args = (g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"], g["w_eq_z"],
+            g["R_eq_z"], g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"], float(eta))
     if scheme == "euler":
         w, intensity, R = _solve_kernel_adiabatic(*args)
     else:
@@ -198,7 +211,8 @@ def solve_1d_adiabatic(
                   field_in=g["field_t"], t1=g["t1_t"], t2=g["t2_t"], R=R)
 
 
-def _prepare(*, t_max, nt, nz, t1, t2, theta0, w0, R0, pump, field_in, n_planes):
+def _prepare(*, t_max, nt, nz, t1, t2, theta0, w0, R0, w_eq=None, R_eq=None, pump, field_in,
+             n_planes):
     """Validate the arguments and build grids and profiles (shared by both solvers)."""
     nt, nz, n_planes = int(nt), int(nz), int(n_planes)
     if nt < 2 or nz < 2:
@@ -216,6 +230,8 @@ def _prepare(*, t_max, nt, nz, t1, t2, theta0, w0, R0, pump, field_in, n_planes)
         w_init, R_init = float(w0), float(R0)
     else:
         raise ValueError("give the initial state as theta0, or as w0 and R0")
+    w_eq_value = w_init if w_eq is None else _finite("w_eq", w_eq)
+    R_eq_value = R_init if R_eq is None else _finite("R_eq", R_eq)
 
     t, dt, z, dz = grids_1d(float(t_max), nt, nz)
 
@@ -224,9 +240,22 @@ def _prepare(*, t_max, nt, nz, t1, t2, theta0, w0, R0, pump, field_in, n_planes)
 
     w_z = np.full_like(z, w_init)
     R_z = np.full_like(z, R_init)
+    w_eq_z = np.full_like(z, w_eq_value)
+    R_eq_z = np.full_like(z, R_eq_value)
     planes = z[np.rint(np.linspace(0.0, 1.0, n_planes) * (nz - 1)).astype(np.int64)]
-    return dict(t=t, dt=dt, z=z, dz=dz, n_planes=n_planes, w_z=w_z, R_z=R_z, field_t=field_t,
-                pump_t=pump_t, t1_t=t1_t, t2_t=t2_t, planes=planes)
+    return dict(t=t, dt=dt, z=z, dz=dz, n_planes=n_planes, w_z=w_z, R_z=R_z, w_eq_z=w_eq_z,
+                R_eq_z=R_eq_z, field_t=field_t, pump_t=pump_t, t1_t=t1_t, t2_t=t2_t,
+                planes=planes)
+
+
+def _finite(name, value):
+    """``value`` as a float, checked to be a finite real number (not a bool)."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        raise TypeError(f"{name} must be a finite number or None, got {value!r}")
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be finite, got {value}")
+    return value
 
 
 def suggest_grid(
@@ -261,8 +290,8 @@ def suggest_grid(
         max_rounds: Maximum number of probes (each is 3 runs: probe, half z, half t).
         adiabatic: Suggest for :func:`solve_1d_adiabatic` instead of :func:`solve_1d`.
         **params: The other arguments of :func:`solve_1d` (``t_max``, ``eta``, ``t1``,
-            ``t2``, ``theta0`` or ``w0``/``R0``, ``pump``, ``field_in``). ``n_planes`` is
-            ignored (only the exit plane is compared).
+            ``t2``, ``theta0`` or ``w0``/``R0``, ``w_eq``, ``R_eq``, ``pump``, ``field_in``).
+            ``n_planes`` is ignored (only the exit plane is compared).
 
     Returns:
         A :class:`GridSuggestion`. The suggested grid has odd ``nz`` and ``nt``.

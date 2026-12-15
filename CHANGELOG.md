@@ -4,6 +4,26 @@ Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/m
 Pushing a tag publishes a GitHub Release with that version's notes, and Zenodo
 then gives the release its own DOI.
 
+## 0.11.0 — unreleased
+
+- `two_level.solve_1d(..., w_eq=None, R_eq=None)` and the same in `solve_1d_adiabatic`: the values
+  the population and the coherence relax to, separately from the initial state. The equations are
+  now `dw/dt = A R − (w − w_eq)/T1 + Λ` and `dR/dt = −A w − (R − R_eq)/T2`. `None` (default) is
+  the initial value (`w0`, `R0` or `cos θ0`, `sin θ0`), as in all earlier versions; a finite
+  number, typically 0, relaxes to that value instead. With the defaults the results are those of
+  0.10.0 bit for bit (both schemes, both solvers; checked against stored 0.10.0 runs), and the
+  kernels are as fast as before.
+- Adiabatic limit with the targets: `R = R_eq − T2 A w`, `dw/dt = A R_eq − T2 A² w − (w − w_eq)/T1 + Λ`,
+  `dA/dz = −η R_eq + η T2 A w`. `w` starts from `w0`; the initial `R0` enters only as the default
+  of `R_eq` (the coherence is slaved).
+- `suggest_grid` and `estimate_error` pass `w_eq` and `R_eq` on to the solver.
+- `w_eq` and `R_eq` must be finite real numbers (`TypeError` for other types, `ValueError` for
+  NaN or infinity).
+- `two_level.pdf`: the relaxation targets `w_eq`, `R_eq` are distinguished from the initial state
+  `w0`, `R0` throughout, including the adiabatic limit and the table of arguments.
+- The three-level model is unchanged: its populations and coherences still relax to their
+  initial values.
+
 ## 0.10.0 — 2026-12-12
 
 - `three_level.solve_1d(..., scheme="trapezoid")`: the second-order scheme for the three-level
