@@ -4,7 +4,7 @@ Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/m
 Pushing a tag publishes a GitHub Release with that version's notes, and Zenodo
 then gives the release its own DOI.
 
-## 0.11.0 — unreleased
+## 0.11.0 — 2026-12-15
 
 - `two_level.solve_1d(..., w_eq=None, R_eq=None)` and the same in `solve_1d_adiabatic`: the values
   the population and the coherence relax to, separately from the initial state. The equations are
