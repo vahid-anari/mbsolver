@@ -4,6 +4,16 @@ Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/m
 Pushing a tag publishes a GitHub Release with that version's notes, and Zenodo
 then gives the release its own DOI.
 
+## 0.12.0 — 2026-12-16
+
+- `three_level.solve_1d(..., n21_eq=, n31_eq=, n32_eq=, r21_eq=, r31_eq=, r32_eq=)`: the values the
+  population differences (allowed transitions only) and the coherences (all three) relax to with
+  `T1` and `T2`, separately from the initial state, as `w_eq`, `R_eq` in the two-level model.
+  `None` (default) is the initial value, as in all earlier versions; results with the defaults are
+  bit-identical in both schemes and all three configurations. Passed through `estimate_error` and
+  `suggest_grid`.
+- `three_level.pdf`: initial values and equilibrium values written separately.
+
 ## 0.11.0 — 2026-12-15
 
 - `two_level.solve_1d(..., w_eq=None, R_eq=None)` and the same in `solve_1d_adiabatic`: the values

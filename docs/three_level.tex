@@ -355,19 +355,19 @@ act.
 \label{sec:relax}
 
 Non-coherent processes are added phenomenologically. The two population
-differences of the allowed transitions relax towards their reference values
-with times $T_a^{(1)}$, $T_b^{(1)}$, and pumps $\Lambda_a$, $\Lambda_b$ act on
-them:
+differences of the allowed transitions relax towards their equilibrium values
+$n_a^{\mathrm{eq}}$, $n_b^{\mathrm{eq}}$ with times $T_a^{(1)}$, $T_b^{(1)}$, and
+pumps $\Lambda_a$, $\Lambda_b$ act on them:
 \begin{equation}
   \pderiv{n_a}{\tau} = \left(\pderiv{n_a}{\tau}\right)_{\!\text{coh}}
-     - \frac{n_a - n_a^0}{\tau_a^{(1)}} + \tilde{\Lambda}_a ,
+     - \frac{n_a - n_a^{\mathrm{eq}}}{\tau_a^{(1)}} + \tilde{\Lambda}_a ,
   \label{eq:relaxn}
 \end{equation}
-and likewise for $n_b$. All three coherences dephase towards their reference
-values,
+and likewise for $n_b$. All three coherences dephase towards their equilibrium
+values $R_{ij}^{\mathrm{eq}}$,
 \begin{equation}
   \pderiv{R_{ij}}{\tau} = \left(\pderiv{R_{ij}}{\tau}\right)_{\!\text{coh}}
-     - \frac{R_{ij} - R_{ij}^0}{\tau_{ij}^{(2)}} ,
+     - \frac{R_{ij} - R_{ij}^{\mathrm{eq}}}{\tau_{ij}^{(2)}} ,
   \label{eq:relaxR}
 \end{equation}
 with the scaled times and pumps
@@ -375,6 +375,12 @@ with the scaled times and pumps
   \tau_{ij}^{(k)} = \frac{T_{ij}^{(k)}}{\T}, \qquad
   \tilde{\Lambda}_{ij} = \T\,\Lambda_{ij}.
 \end{equation}
+The equilibrium values are distinct from the initial state
+(Section~\ref{sec:ics}); the solver takes $n_a^{\mathrm{eq}} = n_a^0$,
+$n_b^{\mathrm{eq}} = n_b^0$ and $R_{ij}^{\mathrm{eq}} = R_{ij}^0$ unless they are
+given (Section~\ref{sec:code}). A medium that starts inverted but relaxes to
+$n^{\mathrm{eq}} = 0$, or coherences that dephase to $R^{\mathrm{eq}} = 0$, are
+typical choices.
 These terms represent the net effect of pumping and non-coherent transfer
 through the full level structure of the molecule; they need not correspond to
 direct transfer rates among the three levels. The equations contain the
@@ -387,8 +393,8 @@ enter.
 \section{Real-Variable Reduction}
 \label{subsec:real}
 
-If the initial coherences $R_{ij}^0$ and the entrance fields
-$\tE_{ij}(0,\tau)$ are real, the right-hand sides of
+If the initial coherences $R_{ij}^0$, their equilibrium values
+$R_{ij}^{\mathrm{eq}}$ and the entrance fields $\tE_{ij}(0,\tau)$ are real, the right-hand sides of
 Eqs.~(\ref{eq:dimpop})--(\ref{eq:dimE}) and
 (\ref{eq:relaxn})--(\ref{eq:relaxR}) are real whenever the variables are, so
 all variables stay real. Then $\tW_{ij} = \tfrac12\tE_{ij}R_{ij}$ and the
@@ -397,18 +403,18 @@ system becomes
 \begin{resultbox}
 \begin{align}
   \pderiv{n_a}{\tau} &= \left(\pderiv{n_a}{\tau}\right)_{\!\text{coh}}
-     - \frac{n_a - n_a^0}{\tau_a^{(1)}} + \tilde{\Lambda}_a,
+     - \frac{n_a - n_a^{\mathrm{eq}}}{\tau_a^{(1)}} + \tilde{\Lambda}_a,
   \qquad \text{and likewise for } n_b,
   \label{eq:rn}\\[6pt]
   \pderiv{R_{21}}{\tau} &= \tE_{21}\,n_{21}
      + \tfrac12\left(\tE_{31}R_{32} + \tE_{32}R_{31}\right)
-     - \frac{R_{21} - R_{21}^0}{\tau_{21}^{(2)}},\\[4pt]
+     - \frac{R_{21} - R_{21}^{\mathrm{eq}}}{\tau_{21}^{(2)}},\\[4pt]
   \pderiv{R_{31}}{\tau} &= \tE_{31}\,n_{31}
      + \tfrac12\left(\tE_{21}R_{32} - \tE_{32}R_{21}\right)
-     - \frac{R_{31} - R_{31}^0}{\tau_{31}^{(2)}},\\[4pt]
+     - \frac{R_{31} - R_{31}^{\mathrm{eq}}}{\tau_{31}^{(2)}},\\[4pt]
   \pderiv{R_{32}}{\tau} &= \tE_{32}\,n_{32}
      - \tfrac12\left(\tE_{21}R_{31} + \tE_{31}R_{21}\right)
-     - \frac{R_{32} - R_{32}^0}{\tau_{32}^{(2)}},\\[6pt]
+     - \frac{R_{32} - R_{32}^{\mathrm{eq}}}{\tau_{32}^{(2)}},\\[6pt]
   \pderiv{\tE_{ij}}{\xi} &= \eta_{ij}\,R_{ij},
   \label{eq:rE}
 \end{align}
@@ -447,8 +453,9 @@ zero.
 
 The initial populations $n_1^0$, $n_2^0$, $n_3^0$ are given directly, with
 $n_1^0 + n_2^0 + n_3^0 = 1$ and $n_i^0 \ge 0$. They fix the initial
-differences $n_{ij}^0 = n_i^0 - n_j^0$, which are also the reference values
-of the relaxation terms, the same at every $\xi$.
+differences $n_{ij}^0 = n_i^0 - n_j^0$, the same at every $\xi$. Unless other
+values are given, they are also the equilibrium values $n^{\mathrm{eq}}$ of the
+relaxation terms (Section~\ref{sec:relax}).
 
 \subsection{Coherences}
 
@@ -462,7 +469,8 @@ and is given as a fraction $c_{ij}$ of this bound,
   R_{ij}^0 = c_{ij}\,\mathcal{R}_{ij}^{\max}, \qquad |c_{ij}| \le 1.
 \end{equation}
 A small $c_{ij}$ on an inverted transition seeds its emission, as $\theta_0$
-does in the two-level model.
+does in the two-level model. Unless other values are given, the $R_{ij}^0$ are
+also the equilibrium values $R_{ij}^{\mathrm{eq}}$.
 
 \subsection{Boundary conditions}
 
@@ -541,7 +549,7 @@ dimensionless parameters (times in units of $\T$) and returns the variables
 on \code{n\_planes} evenly spaced planes $\xi \in [0, 1]$. Parameters are
 given only for the allowed transitions of the chosen configuration
 ($ij = 31, 32$ for $\Lambda$; $21, 31$ for V; $21, 32$ for the ladder);
-\code{t2\_ij} exists for all three coherences.
+\code{t2\_ij} and \code{rij\_eq} exist for all three coherences.
 
 \begin{center}
 \small
@@ -556,6 +564,8 @@ given only for the allowed transitions of the chosen configuration
   $c_{ij}$                      & \code{c21}, \code{c31}, \code{c32} (default 0) & --- \\
   $\tau_{ij}^{(1)}$             & \code{t1\_ij}                       & \code{res.t1\_ij} \\
   $\tau_{ij}^{(2)}$             & \code{t2\_ij} (forbidden pair: default $\infty$) & \code{res.t2\_ij} \\
+  $n_a^{\mathrm{eq}}$, $n_b^{\mathrm{eq}}$ & \code{nij\_eq} (default: $n_{ij}^0$) & --- \\
+  $R_{ij}^{\mathrm{eq}}$         & \code{rij\_eq} (default: $R_{ij}^0$) & --- \\
   $\tilde{\Lambda}_{ij}$        & \code{pumpij}                       & \code{res.pumpij} \\
   $\tE_{ij}(0,\tau)$            & \code{fieldij\_in}                  & \code{res.fieldij\_in} \\
   $\tE_{21}$, $\tE_{31}$, $\tE_{32}$ & ---                            & \code{res.e21}, \code{res.e31}, \code{res.e32} \\

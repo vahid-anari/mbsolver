@@ -4,9 +4,9 @@ RK4 in time for the two population differences of the allowed transitions and
 the three coherences, explicit step in z for the fields. All quantities are
 real. With ``W_ij = ½ E_ij R_ij``::
 
-    dR21/dτ = E21 n21 + ½ (E31 R32 + E32 R31) - (R21 - R21⁰) / τ21⁽²⁾
-    dR31/dτ = E31 n31 + ½ (E21 R32 - E32 R21) - (R31 - R31⁰) / τ31⁽²⁾
-    dR32/dτ = E32 n32 - ½ (E21 R31 + E31 R21) - (R32 - R32⁰) / τ32⁽²⁾
+    dR21/dτ = E21 n21 + ½ (E31 R32 + E32 R31) - (R21 - R21_eq) / τ21⁽²⁾
+    dR31/dτ = E31 n31 + ½ (E21 R32 - E32 R21) - (R31 - R31_eq) / τ31⁽²⁾
+    dR32/dτ = E32 n32 - ½ (E21 R31 + E31 R21) - (R32 - R32_eq) / τ32⁽²⁾
     dE_ij/dξ = η_ij R_ij
 
 and for the two differences ``na``, ``nb`` of the allowed transitions::
@@ -15,7 +15,7 @@ and for the two differences ``na``, ``nb`` of the allowed transitions::
     V      (na, nb) = (n21, n31):  -(2 W21 + W31),  -(W21 + 2 W31)
     ladder (na, nb) = (n21, n32):  -(2 W21 - W32),  -(2 W32 - W21)
 
-each plus ``-(n - n⁰) / τ⁽¹⁾ + Λ``. The field and coupling of the forbidden
+each plus ``-(n - n_eq) / τ⁽¹⁾ + Λ``. The field and coupling of the forbidden
 transition are zero. In the Λ case the arithmetic is that of the earlier
 Λ-only kernel, so its results are unchanged.
 """
@@ -93,11 +93,11 @@ def _rk4_sum(config, na, nb, R21, R31, R32, na_0, nb_0, R21_0, R31_0, R32_0, E21
 
 
 @njit(nogil=True, cache=True)
-def _slice(config, v, E, init, pump_a, pump_b, t1_a, t1_b, t2, dt):
+def _slice(config, v, E, eq, pump_a, pump_b, t1_a, t1_b, t2, dt):
     """Advance one z slice in time; ``v`` is ``(5, nt)`` with column 0 set, ``E`` is ``(3, nt)``."""
     nt = v.shape[1]
     dt6 = dt / 6.0
-    na_0, nb_0, R21_0, R31_0, R32_0 = init[0], init[1], init[2], init[3], init[4]
+    na_0, nb_0, R21_0, R31_0, R32_0 = eq[0], eq[1], eq[2], eq[3], eq[4]
     for j in range(1, nt):
         i = j - 1
         s0, s1, s2, s3, s4 = _rk4_sum(
@@ -112,7 +112,7 @@ def _slice(config, v, E, init, pump_a, pump_b, t1_a, t1_b, t2, dt):
 
 
 @njit(nogil=True, cache=True)
-def solve_kernel(config, t, dt, z, dz, n_z_planes, init, field_in, pump_a, pump_b,
+def solve_kernel(config, t, dt, z, dz, n_z_planes, init, eq, field_in, pump_a, pump_b,
                  t1_a, t1_b, t2, eta):
     """Advance the system over the grid.
 
@@ -121,7 +121,8 @@ def solve_kernel(config, t, dt, z, dz, n_z_planes, init, field_in, pump_a, pump_
         t, dt: Time grid and step.
         z, dz: Spatial grid and step.
         n_z_planes: Number of evenly spaced z planes to store (<= len(z)).
-        init: Initial (and equilibrium) ``(na, nb, R21, R31, R32)``, the same at every z.
+        init: Initial ``(na, nb, R21, R31, R32)``, the same at every z.
+        eq: Values the same variables relax to (with T1 and T2), the same at every z.
         field_in: Fields ``E21, E31, E32`` at z = 0, shape ``(3, len(t))`` (zero for the forbidden one).
         pump_a, pump_b: Pumps of ``na`` and ``nb`` on the time grid.
         t1_a, t1_b: Relaxation times of ``na`` and ``nb`` on the time grid (> 0, may be inf).
@@ -147,7 +148,7 @@ def solve_kernel(config, t, dt, z, dz, n_z_planes, init, field_in, pump_a, pump_
     E_result = np.empty((n_z_planes, 3, nt), dtype=np.float64)
 
     v_old[:, 0] = init
-    _slice(config, v_old, E_old, init, pump_a, pump_b, t1_a, t1_b, t2, dt)
+    _slice(config, v_old, E_old, eq, pump_a, pump_b, t1_a, t1_b, t2, dt)
     v_result[0] = v_old
     E_result[0] = E_old
     i = 1
@@ -157,7 +158,7 @@ def solve_kernel(config, t, dt, z, dz, n_z_planes, init, field_in, pump_a, pump_
             for j in range(nt):
                 E_new[k, j] = E_old[k, j] + eta[k] * v_old[2 + k, j] * dz
         v_new[:, 0] = init
-        _slice(config, v_new, E_new, init, pump_a, pump_b, t1_a, t1_b, t2, dt)
+        _slice(config, v_new, E_new, eq, pump_a, pump_b, t1_a, t1_b, t2, dt)
 
         if i < n_z_planes and z_plane_indices[i] == z_idx:
             v_result[i] = v_new

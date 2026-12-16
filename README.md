@@ -174,14 +174,17 @@ the dimensionless equations along `0 ≤ z ≤ 1` are
 
 ```
 dn1/dt =  W21 + W31,   dn2/dt = W32 − W21,   dn3/dt = −W31 − W32
-dR21/dt = E21 n21 + ½ (E31 R32 + E32 R31) − (R21 − R21⁰) / T2_21
-dR31/dt = E31 n31 + ½ (E21 R32 − E32 R21) − (R31 − R31⁰) / T2_31
-dR32/dt = E32 n32 − ½ (E21 R31 + E31 R21) − (R32 − R32⁰) / T2_32
+dR21/dt = E21 n21 + ½ (E31 R32 + E32 R31) − (R21 − R21_eq) / T2_21
+dR31/dt = E31 n31 + ½ (E21 R32 − E32 R21) − (R31 − R31_eq) / T2_31
+dR32/dt = E32 n32 − ½ (E21 R31 + E31 R21) − (R32 − R32_eq) / T2_32
 dE_ij/dz = η_ij R_ij
 ```
 
 The field of the forbidden transition is zero. The population differences of
-the two allowed transitions relax with their `T1` and are pumped. In Λ and V
+the two allowed transitions relax with their `T1` to `n_ij_eq` and are pumped;
+the coherences relax with `T2` to `r_ij_eq`. Both targets default to the
+initial values (`n_init`, `c_ij`); give them separately, e.g. `n32_eq=0`, for a
+medium that starts inverted but relaxes to no inversion. In Λ and V
 the two transitions compete for the shared level; in the ladder, emission on
 the upper step raises the inversion of the lower one (a cascade).
 
@@ -200,8 +203,8 @@ res = solve_1d(
 res.e32[-1], res.e21[-1]                      # upper step bursts first, then the lower one
 ```
 
-`eta_ij`, `t1_ij`, `pump_ij` and `field_ij_in` are given only for the allowed
-transitions; `t2_ij` and `c_ij` exist for all three coherences. Relaxation
+`eta_ij`, `t1_ij`, `n_ij_eq`, `pump_ij` and `field_ij_in` are given only for the
+allowed transitions; `t2_ij`, `c_ij` and `r_ij_eq` exist for all three coherences. Relaxation
 times take numbers or `Steps`, pumps and entrance fields `Pulse`s, numbers or
 lists, as in the two-level model. The result holds `time`, `z`, the fields
 `e21`, `e31`, `e32`, the differences `n21`, `n31`, `n32` and the coherences
@@ -295,7 +298,8 @@ convergence to the same answer as the Euler scheme, and against a stored run; `s
 for meeting its tolerance. The three-level
 Λ case must match a stored run of the earlier Λ-only solver; all three configurations
 are checked for purity conservation, Bloch rotation and the reduction to the two-level
-model. `scaling`
+model, and the relaxation targets `n_ij_eq`, `r_ij_eq` against the exact exponential decay and
+the two-level model with `w_eq`, `R_eq`. `scaling`
 is checked against the values of Maxwell Bloch Studio.
 
 The model documents `docs/two_level.pdf` and `docs/three_level.pdf` are built

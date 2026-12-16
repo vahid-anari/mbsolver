@@ -60,7 +60,7 @@ def _derivs(config, na, nb, R21, R31, R32, kna, knb, kR21, kR31, kR32,
 
 
 @njit(inline="always", nogil=True, cache=True)
-def _step(config, v, j, init, e21a, e31a, e32a, e21b, e31b, e32b, pa, pa_m, pb, pb_m, ta, ta_m, tb, tb_m, t2, t2_m, dt):
+def _step(config, v, j, eq, e21a, e31a, e32a, e21b, e31b, e32b, pa, pa_m, pb, pb_m, ta, ta_m, tb, tb_m, t2, t2_m, dt):
     """One RK4 step from column ``j`` of ``v`` = (na, nb, R21, R31, R32) to ``j + 1``.
 
     The fields are linear from ``(e21a, e31a, e32a)`` to ``(e21b, e31b, e32b)`` = (E21, E31, E32) over the step; pumps
@@ -69,7 +69,7 @@ def _step(config, v, j, init, e21a, e31a, e32a, e21b, e31b, e32b, pa, pa_m, pb, 
     Returns the five new values.
     """
     x0, x1, x2, x3, x4 = v[0, j], v[1, j], v[2, j], v[3, j], v[4, j]
-    n_a0, n_b0, r21_0, r31_0, r32_0 = init[0], init[1], init[2], init[3], init[4]
+    n_a0, n_b0, r21_0, r31_0, r32_0 = eq[0], eq[1], eq[2], eq[3], eq[4]
     m21 = 0.5 * (e21a + e21b)
     m31 = 0.5 * (e31a + e31b)
     m32 = 0.5 * (e32a + e32b)
@@ -99,7 +99,7 @@ def _step(config, v, j, init, e21a, e31a, e32a, e21b, e31b, e32b, pa, pa_m, pb, 
 
 
 @njit(nogil=True, cache=True)
-def solve_kernel(config, t, dt, z, dz, n_z_planes, init, field_in, pump_a, pump_b,
+def solve_kernel(config, t, dt, z, dz, n_z_planes, init, eq, field_in, pump_a, pump_b,
                  t1_a, t1_b, t2, eta, pump_a_mid, pump_b_mid, t1_a_mid, t1_b_mid, t2_mid,
                  n_iter):
     """Advance the system over the grid (second-order scheme).
@@ -137,7 +137,7 @@ def solve_kernel(config, t, dt, z, dz, n_z_planes, init, field_in, pump_a, pump_
         for k in range(3):
             e0[k] = E_old[k, j]
             e1[k] = E_old[k, j + 1]
-        s = _step(config, v_old, j, init, e0[0], e0[1], e0[2], e1[0], e1[1], e1[2], pump_a, pump_a_mid, pump_b, pump_b_mid,
+        s = _step(config, v_old, j, eq, e0[0], e0[1], e0[2], e1[0], e1[1], e1[2], pump_a, pump_a_mid, pump_b, pump_b_mid,
                   t1_a, t1_a_mid, t1_b, t1_b_mid, t2, t2_mid, dt)
         for m in range(5):
             v_old[m, j + 1] = s[m]
@@ -156,11 +156,11 @@ def solve_kernel(config, t, dt, z, dz, n_z_planes, init, field_in, pump_a, pump_
                 base[k] = E_old[k, j + 1] + h * eta[k] * v_old[2 + k, j + 1]
                 e1[k] = e0[k]
             for _ in range(n_iter):
-                s = _step(config, v_new, j, init, e0[0], e0[1], e0[2], e1[0], e1[1], e1[2], pump_a, pump_a_mid, pump_b, pump_b_mid,
+                s = _step(config, v_new, j, eq, e0[0], e0[1], e0[2], e1[0], e1[1], e1[2], pump_a, pump_a_mid, pump_b, pump_b_mid,
                           t1_a, t1_a_mid, t1_b, t1_b_mid, t2, t2_mid, dt)
                 for k in range(3):
                     e1[k] = base[k] + h * eta[k] * s[2 + k]
-            s = _step(config, v_new, j, init, e0[0], e0[1], e0[2], e1[0], e1[1], e1[2], pump_a, pump_a_mid, pump_b, pump_b_mid,
+            s = _step(config, v_new, j, eq, e0[0], e0[1], e0[2], e1[0], e1[1], e1[2], pump_a, pump_a_mid, pump_b, pump_b_mid,
                       t1_a, t1_a_mid, t1_b, t1_b_mid, t2, t2_mid, dt)
             for m in range(5):
                 v_new[m, j + 1] = s[m]

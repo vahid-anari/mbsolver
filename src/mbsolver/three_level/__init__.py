@@ -15,13 +15,15 @@ Dimensionless equations along a 1-D medium ``0 <= z <= 1`` (all quantities
 real; fields are Rabi frequencies, ``W_ij = ½ E_ij R_ij``, ``n_ij = n_i - n_j``)::
 
     dn1/dt =  W21 + W31,   dn2/dt = W32 - W21,   dn3/dt = -W31 - W32
-    dR21/dt = E21 n21 + ½ (E31 R32 + E32 R31) - (R21 - R21⁰) / T2_21
-    dR31/dt = E31 n31 + ½ (E21 R32 - E32 R21) - (R31 - R31⁰) / T2_31
-    dR32/dt = E32 n32 - ½ (E21 R31 + E31 R21) - (R32 - R32⁰) / T2_32
+    dR21/dt = E21 n21 + ½ (E31 R32 + E32 R31) - (R21 - R21_eq) / T2_21
+    dR31/dt = E31 n31 + ½ (E21 R32 - E32 R21) - (R31 - R31_eq) / T2_31
+    dR32/dt = E32 n32 - ½ (E21 R31 + E31 R21) - (R32 - R32_eq) / T2_32
     dE_ij/dz = η_ij R_ij
 
 The population differences of the two allowed transitions relax with their
-``T1`` and are pumped; the field of the forbidden transition is zero. The
+``T1`` to ``n_ij_eq`` and are pumped; the coherences relax with ``T2`` to
+``R_ij_eq``. Both targets default to the initial values. The field of the
+forbidden transition is zero. The
 derivation is in ``docs/three_level.pdf``.
 
 The equations were derived and checked with Toktam Rashidi.
@@ -139,6 +141,12 @@ def solve_1d(
         t2_21: Time = None,
         t2_31: Time = None,
         t2_32: Time = None,
+        n21_eq: Optional[float] = None,
+        n31_eq: Optional[float] = None,
+        n32_eq: Optional[float] = None,
+        r21_eq: Optional[float] = None,
+        r31_eq: Optional[float] = None,
+        r32_eq: Optional[float] = None,
         pump21: Union[Profile, Sequence[Profile]] = None,
         pump31: Union[Profile, Sequence[Profile]] = None,
         pump32: Union[Profile, Sequence[Profile]] = None,
@@ -151,10 +159,10 @@ def solve_1d(
     """Solve the three-level Maxwell-Bloch equations in one dimension.
 
     Parameters named ``…ij`` belong to the transition ``i→j``. ``eta``,
-    ``t1``, ``pump`` and ``field_in`` are given only for the two allowed
-    transitions of ``config`` (``eta`` and ``t1`` are required there);
+    ``t1``, ``n_eq``, ``pump`` and ``field_in`` are given only for the two
+    allowed transitions of ``config`` (``eta`` and ``t1`` are required there);
     ``t2`` is required for the two allowed coherences and defaults to
-    ``inf`` for the forbidden one.
+    ``inf`` for the forbidden one; ``r_eq`` exists for all three coherences.
 
     Args:
         config: ``"lambda"`` (allowed 3→1, 3→2), ``"v"`` (2→1, 3→1) or ``"ladder"`` (2→1, 3→2).
@@ -167,6 +175,11 @@ def solve_1d(
         t1_21, t1_31, t1_32: Relaxation times of the population differences, numbers or
             :class:`Steps` (> 0; ``inf`` = none).
         t2_21, t2_31, t2_32: Relaxation times of the coherences, the same way.
+        n21_eq, n31_eq, n32_eq: Population differences the allowed transitions relax to with
+            their ``t1`` (finite numbers, e.g. 0); ``None`` (default): the initial differences
+            from ``n_init``.
+        r21_eq, r31_eq, r32_eq: Coherences the medium relaxes to with ``t2`` (finite numbers,
+            e.g. 0); ``None`` (default): the initial coherences ``c_ij · 2√(n_i n_j)``.
         pump21, pump31, pump32: Pumps of the population differences: a :class:`Pulse`,
             a number, or a list of them (summed).
         field21_in, field31_in, field32_in: Fields entering at ``z = 0``: a :class:`Pulse`,
@@ -205,12 +218,18 @@ def solve_1d(
     given = {
         "eta": {"21": eta21, "31": eta31, "32": eta32},
         "t1_": {"21": t1_21, "31": t1_31, "32": t1_32},
+        "n_eq": {"21": n21_eq, "31": n31_eq, "32": n32_eq},
         "pump": {"21": pump21, "31": pump31, "32": pump32},
         "field_in": {"21": field21_in, "31": field31_in, "32": field32_in},
     }
     for prefix, values in given.items():
         if values[forbidden] is not None:
-            name = f"field{forbidden}_in" if prefix == "field_in" else f"{prefix}{forbidden}"
+            if prefix == "field_in":
+                name = f"field{forbidden}_in"
+            elif prefix == "n_eq":
+                name = f"n{forbidden}_eq"
+            else:
+                name = f"{prefix}{forbidden}"
             raise ValueError(f"{name} is not allowed for config={config!r} "
                              f"({forbidden[0]}↔{forbidden[1]} is forbidden)")
     t2s = {"21": t2_21, "31": t2_31, "32": t2_32}
@@ -233,6 +252,12 @@ def solve_1d(
     r0 = {p: c[p] * 2.0 * math.sqrt(pops[p[0]] * pops[p[1]]) for p in _PAIRS}
     a, b = allowed
     init = np.array([diff[a], diff[b], r0["21"], r0["31"], r0["32"]], dtype=np.float64)
+    n_eq = {p: (diff[p] if given["n_eq"][p] is None else float(given["n_eq"][p])) for p in allowed}
+    r_given = {"21": r21_eq, "31": r31_eq, "32": r32_eq}
+    r_eq = {p: (r0[p] if r_given[p] is None else float(r_given[p])) for p in _PAIRS}
+    eq = np.array([n_eq[a], n_eq[b], r_eq["21"], r_eq["31"], r_eq["32"]], dtype=np.float64)
+    if not np.all(np.isfinite(eq)):
+        raise ValueError("n_eq and r_eq values must be finite")
 
     t, dt, z, dz = grids_1d(float(t_max), nt, nz)
     pumps = {p: (_sum(given["pump"][p], t) if p in allowed else None) for p in _PAIRS}
@@ -246,7 +271,7 @@ def solve_1d(
     eta = np.array([float(given["eta"][p]) if p in allowed else 0.0 for p in _PAIRS])
 
     if scheme == "euler":
-        v, E = solve_kernel(_CODES[config], t, dt, z, dz, n_planes, init, field_in,
+        v, E = solve_kernel(_CODES[config], t, dt, z, dz, n_planes, init, eq, field_in,
                             pumps[a], pumps[b], t1[a], t1[b], t2_arr, eta)
     else:
         tm = 0.5 * (t[1:] + t[:-1])
@@ -254,7 +279,7 @@ def solve_1d(
         t1_mid = {p: _times(f"t1_{p}", given["t1_"][p], tm) for p in allowed}
         t2_mid = np.array([_times(f"t2_{p}", t2s[p], tm) for p in _PAIRS])
         v, E = _solve_kernel_trapezoid(
-            _CODES[config], t, dt, z, dz, n_planes, init, field_in, pumps[a], pumps[b],
+            _CODES[config], t, dt, z, dz, n_planes, init, eq, field_in, pumps[a], pumps[b],
             t1[a], t1[b], t2_arr, eta, pump_mid[a], pump_mid[b], t1_mid[a], t1_mid[b],
             t2_mid, 2)
 
