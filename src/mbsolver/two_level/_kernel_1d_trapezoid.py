@@ -62,7 +62,7 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, w_eq, R_eq, A0, lambda_n, t1,
         n_iter: Fixed-point sweeps for the field-matter coupling at each point (2).
 
     Returns:
-        ``(w, I, R)``, each of shape ``(n_z_planes, len(t))``.
+        ``(w, A, R)``, each of shape ``(n_z_planes, len(t))``.
     """
     nt = len(t)
     nz = len(z)
@@ -83,7 +83,7 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, w_eq, R_eq, A0, lambda_n, t1,
     A_new = np.empty_like(A_old)
 
     w_result = np.empty((n_z_planes, nt), dtype=np.float64)
-    I_result = np.empty((n_z_planes, nt), dtype=np.float64)
+    A_result = np.empty((n_z_planes, nt), dtype=np.float64)
     R_result = np.empty((n_z_planes, nt), dtype=np.float64)
 
     # plane 0: field given
@@ -99,7 +99,7 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, w_eq, R_eq, A0, lambda_n, t1,
             lambda_n[j], lambda_mid[j], lambda_n[j + 1], dt)
 
     w_result[0, :] = w_old
-    I_result[0, :] = A_old * A_old
+    A_result[0, :] = A_old
     R_result[0, :] = R_old
     p = 1
 
@@ -130,7 +130,7 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, w_eq, R_eq, A0, lambda_n, t1,
 
         if p < n_z_planes and z_plane_indices[p] == i:
             w_result[p, :] = w_new
-            I_result[p, :] = A_new * A_new
+            A_result[p, :] = A_new
             R_result[p, :] = R_new
             p += 1
 
@@ -138,4 +138,4 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, w_eq, R_eq, A0, lambda_n, t1,
         R_old, R_new = R_new, R_old
         A_old, A_new = A_new, A_old
 
-    return w_result, I_result, R_result
+    return w_result, A_result, R_result

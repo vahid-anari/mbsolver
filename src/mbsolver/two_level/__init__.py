@@ -11,6 +11,13 @@ with the field ``A(t, z=0)`` given at the entrance (:func:`solve_1d`), and their
 limit ``R = R_eq - T2 A w`` (:func:`solve_1d_adiabatic`). The medium starts from ``w0``, ``R0``
 and relaxes to ``w_eq``, ``R_eq``, which are the initial values unless given.
 
+With a detuning ``Δ = (ω - ω0) T0`` between the carrier and the transition (``detuning=``),
+``R`` and ``A`` are complex::
+
+    dw/dt = Re(A* R) - (w - w_eq) / T1 + Λ(t)
+    dR/dt = i Δ R - A w - (R - R_eq) / T2
+    dA/dz = -η R
+
 :func:`solve_1d` has two numerical schemes: ``"euler"`` (default, first order) and
 ``"trapezoid"`` (second order in z and t, much smaller grids for the same accuracy);
 :func:`suggest_grid` estimates the smallest grid for a given accuracy.
@@ -29,6 +36,7 @@ from mbsolver import _grid_error
 from mbsolver._grid_error import ErrorEstimate, GridSuggestion
 from mbsolver.grids import grids_1d
 from mbsolver.profiles import Pulse, Steps, evaluate
+from mbsolver.two_level import _kernel_1d_detuned, _kernel_adiabatic_1d_detuned
 from mbsolver.two_level._kernel_1d import solve_kernel
 from mbsolver.two_level._kernel_1d_trapezoid import solve_kernel as _solve_kernel_trapezoid
 from mbsolver.two_level._kernel_adiabatic_1d import solve_kernel as _solve_kernel_adiabatic
@@ -47,13 +55,19 @@ class Result:
     Attributes:
         time: Time grid, shape ``(nt,)``.
         z: Positions of the stored planes, shape ``(n_planes,)``, from 0 to 1.
-        intensity: ``A²`` on the stored planes, shape ``(n_planes, nt)``.
+        intensity: ``|A|²`` on the stored planes, shape ``(n_planes, nt)``.
         w: Population inversion on the stored planes, shape ``(n_planes, nt)``.
         pump: Total pump ``Λ(t)``.
         field_in: Boundary field ``A(t, z=0)``.
         t1, t2: Relaxation times on the time grid.
         R: Coherence on the stored planes, shape ``(n_planes, nt)`` (from both solvers;
-            ``None`` only for a hand-built result).
+            ``None`` only for a hand-built result). Real for ``detuning = 0``, complex
+            otherwise.
+        A: Field on the stored planes, shape ``(n_planes, nt)``, with its sign (``None`` only
+            for a hand-built result). Real for ``detuning = 0``, complex otherwise:
+            ``np.abs(A)`` is the amplitude and ``np.angle(A)`` the phase relative to the
+            carrier.
+        detuning: The detuning ``Δ`` of the run.
     """
 
     time: np.ndarray
@@ -65,6 +79,8 @@ class Result:
     t1: np.ndarray
     t2: np.ndarray
     R: Optional[np.ndarray] = None
+    A: Optional[np.ndarray] = None
+    detuning: float = 0.0
 
 
 Profile = Union[None, float, Pulse, Steps]
@@ -89,6 +105,7 @@ def solve_1d(
         field_in: Profile = None,
         n_planes: int = 2,
         scheme: str = "euler",
+        detuning: float = 0.0,
 ) -> Result:
     """Solve the two-level Maxwell-Bloch equations in one dimension.
 
@@ -120,6 +137,16 @@ def solve_1d(
             direction for the same accuracy. A sharp step (width 0) in ``t1``/``t2``/``pump``
             or a zero-width pulse lowers the order in t to one; give them a width of a few Δt.
             See :func:`suggest_grid` for choosing ``nz`` and ``nt``.
+        detuning: Detuning ``Δ = (ω - ω0) T0`` of the carrier ``ω`` from the transition
+            ``ω0``, in units of ``1/T0`` (a finite number; default 0, exact resonance). With
+            ``Δ ≠ 0`` the equations are ``dw/dt = Re(A* R) - ...``,
+            ``dR/dt = i Δ R - A w - ...`` and ``R``, ``A`` in the result are complex; the same
+            two schemes in complex arithmetic, about 1.5 times the cost. ``field_in`` and ``R_eq``
+            are at the carrier frequency, the medium radiates at its own: a free coherence
+            turns as ``exp(i Δ t)``, and the frequency of the emitted field relative to the
+            carrier is ``-d(arg A)/dt``. Without ``field_in`` and with ``R_eq = 0`` the
+            detuning only turns the phases, ``A, R ∝ exp(i Δ t)``; intensity and ``w`` do not
+            depend on it. The time step must resolve ``Δ``: ``|Δ| Δt`` well below 1.
 
     Returns:
         A :class:`Result`.
@@ -132,20 +159,22 @@ def solve_1d(
     _check_scheme(scheme)
     g = _prepare(t_max=t_max, nt=nt, nz=nz, t1=t1, t2=t2, theta0=theta0, w0=w0, R0=R0,
                  w_eq=w_eq, R_eq=R_eq, pump=pump, field_in=field_in, n_planes=n_planes)
-    if scheme == "euler":
-        w, intensity, R = solve_kernel(g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"],
-                                       g["R_z"], g["w_eq_z"], g["R_eq_z"], g["field_t"],
-                                       g["pump_t"], g["t1_t"], g["t2_t"], float(eta))
-    else:
+    delta = _finite("detuning", detuning, or_none=False)
+    args = [g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"], g["w_eq_z"],
+            g["R_eq_z"], g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"], float(eta)]
+    if scheme == "trapezoid":
         t = g["t"]
-        t_mid = 0.5 * (t[1:] + t[:-1])
-        pump_mid, t1_mid, t2_mid = _profiles(t_mid, pump, t1, t2)
-        w, intensity, R = _solve_kernel_trapezoid(
-            t, g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"], g["w_eq_z"],
-            g["R_eq_z"], g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"], float(eta), pump_mid,
-            t1_mid, t2_mid, 2)
-    return Result(time=g["t"], z=g["planes"], intensity=intensity, w=w, pump=g["pump_t"],
-                  field_in=g["field_t"], t1=g["t1_t"], t2=g["t2_t"], R=R)
+        args += [*_profiles(0.5 * (t[1:] + t[:-1]), pump, t1, t2), 2]
+    if delta == 0.0:
+        kernel = solve_kernel if scheme == "euler" else _solve_kernel_trapezoid
+    else:
+        kernel = (_kernel_1d_detuned.solve_euler if scheme == "euler"
+                  else _kernel_1d_detuned.solve_trapezoid)
+        for k in (6, 8, 9):  # R0, R_eq and the entrance field as complex arrays
+            args[k] = args[k].astype(np.complex128)
+        args.append(delta)
+    w, A, R = kernel(*args)
+    return _result(g, w, A, R, delta)
 
 
 def solve_1d_adiabatic(
@@ -165,6 +194,7 @@ def solve_1d_adiabatic(
         field_in: Profile = None,
         n_planes: int = 2,
         scheme: str = "euler",
+        detuning: float = 0.0,
 ) -> Result:
     """Solve the adiabatic (rate-equation) limit of the two-level equations.
 
@@ -181,6 +211,15 @@ def solve_1d_adiabatic(
     than ``T2``. Same arguments and grids as :func:`solve_1d`, so the two can be compared
     directly; ``t2`` must be finite. Derivation and numerical schemes: ``docs/two_level.pdf``,
     section "Adiabatic (Rate-Equation) Limit".
+
+    With a detuning ``Δ`` (``detuning=``, as in :func:`solve_1d`) the slaved coherence is
+    ``R = ℓ (R_eq - T2 A w)`` with ``ℓ = 1 / (1 - i Δ T2)``, and::
+
+        dw/dt = Re(A* ℓ R_eq) - Re(ℓ) T2 |A|² w - (w - w_eq) / T1 + Λ(t)
+        dA/dz = -η R
+
+    so that a weak field has the gain ``η T2 w / (1 + Δ² T2²)`` (a Lorentzian line) and the
+    phase shift ``η T2 w Δ T2 / (1 + Δ² T2²)`` per unit length; ``R`` and ``A`` are complex.
 
     ``scheme``: ``"euler"`` (default, the scheme of earlier versions): explicit step in z, and
     in t the exact step of the linear equation for ``w`` with its coefficients at the start of
@@ -201,14 +240,32 @@ def solve_1d_adiabatic(
     _check_scheme(scheme)
     if not np.all(np.isfinite(g["t2_t"])):
         raise ValueError("t2 must be finite in the adiabatic limit")
-    args = (g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"], g["w_eq_z"],
-            g["R_eq_z"], g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"], float(eta))
-    if scheme == "euler":
-        w, intensity, R = _solve_kernel_adiabatic(*args)
+    delta = _finite("detuning", detuning, or_none=False)
+    if delta == 0.0:
+        args = (g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"],
+                g["w_eq_z"], g["R_eq_z"], g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"],
+                float(eta))
+        if scheme == "euler":
+            w, A, R = _solve_kernel_adiabatic(*args)
+        else:
+            w, A, R = _solve_kernel_adiabatic_trapezoid(*args, 2)
     else:
-        w, intensity, R = _solve_kernel_adiabatic_trapezoid(*args, 2)
+        args = (g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["w_eq_z"],
+                g["R_eq_z"].astype(np.complex128), g["field_t"].astype(np.complex128),
+                g["pump_t"], g["t1_t"], g["t2_t"], float(eta), delta)
+        if scheme == "euler":
+            w, A, R = _kernel_adiabatic_1d_detuned.solve_euler(*args)
+        else:
+            w, A, R = _kernel_adiabatic_1d_detuned.solve_trapezoid(*args, 2)
+    return _result(g, w, A, R, delta)
+
+
+def _result(g, w, A, R, delta):
+    """The :class:`Result` of a kernel run; ``intensity = |A|²`` (``A²`` for a real field)."""
+    with np.errstate(over="ignore", invalid="ignore"):  # an unstable run overflows silently
+        intensity = A * A if A.dtype.kind == "f" else A.real * A.real + A.imag * A.imag
     return Result(time=g["t"], z=g["planes"], intensity=intensity, w=w, pump=g["pump_t"],
-                  field_in=g["field_t"], t1=g["t1_t"], t2=g["t2_t"], R=R)
+                  field_in=g["field_t"], t1=g["t1_t"], t2=g["t2_t"], R=R, A=A, detuning=delta)
 
 
 def _prepare(*, t_max, nt, nz, t1, t2, theta0, w0, R0, w_eq=None, R_eq=None, pump, field_in,
@@ -248,10 +305,11 @@ def _prepare(*, t_max, nt, nz, t1, t2, theta0, w0, R0, w_eq=None, R_eq=None, pum
                 planes=planes)
 
 
-def _finite(name, value):
+def _finite(name, value, or_none=True):
     """``value`` as a float, checked to be a finite real number (not a bool)."""
     if isinstance(value, bool) or not isinstance(value, numbers.Real):
-        raise TypeError(f"{name} must be a finite number or None, got {value!r}")
+        raise TypeError(f"{name} must be a finite number{' or None' if or_none else ''}, "
+                        f"got {value!r}")
     value = float(value)
     if not math.isfinite(value):
         raise ValueError(f"{name} must be finite, got {value}")
@@ -290,7 +348,8 @@ def suggest_grid(
         max_rounds: Maximum number of probes (each is 3 runs: probe, half z, half t).
         adiabatic: Suggest for :func:`solve_1d_adiabatic` instead of :func:`solve_1d`.
         **params: The other arguments of :func:`solve_1d` (``t_max``, ``eta``, ``t1``,
-            ``t2``, ``theta0`` or ``w0``/``R0``, ``w_eq``, ``R_eq``, ``pump``, ``field_in``).
+            ``t2``, ``theta0`` or ``w0``/``R0``, ``w_eq``, ``R_eq``, ``pump``, ``field_in``,
+            ``detuning``).
             ``n_planes`` is ignored (only the exit plane is compared).
 
     Returns:

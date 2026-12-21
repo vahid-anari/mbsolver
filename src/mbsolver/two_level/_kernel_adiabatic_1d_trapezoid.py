@@ -56,7 +56,7 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, w_eq, R_eq, A0, lambda_n, t1,
     plus ``n_iter``, the number of field sweeps per plane).
 
     Returns:
-        ``(w, I, R)``, each of shape ``(n_z_planes, len(t))``.
+        ``(w, A, R)``, each of shape ``(n_z_planes, len(t))``.
     """
     nt = len(t)
     nz = len(z)
@@ -73,12 +73,12 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, w_eq, R_eq, A0, lambda_n, t1,
     A_new = np.empty_like(A_old)
 
     w_result = np.empty((n_z_planes, nt), dtype=np.float64)
-    I_result = np.empty((n_z_planes, nt), dtype=np.float64)
+    A_result = np.empty((n_z_planes, nt), dtype=np.float64)
     R_result = np.empty((n_z_planes, nt), dtype=np.float64)
 
     _march_plane(w_old, R_old, A_old, w0[0], w_eq[0], R_eq[0], inv_t1, t2, lambda_n, dt)
     w_result[0, :] = w_old
-    I_result[0, :] = A_old * A_old
+    A_result[0, :] = A_old
     R_result[0, :] = R_old
 
     i = 1
@@ -93,7 +93,7 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, w_eq, R_eq, A0, lambda_n, t1,
 
         if i < n_z_planes and z_plane_indices[i] == z_idx:
             w_result[i, :] = w_new
-            I_result[i, :] = A_new * A_new
+            A_result[i, :] = A_new
             R_result[i, :] = R_new
             i += 1
 
@@ -101,4 +101,4 @@ def solve_kernel(t, dt, z, dz, n_z_planes, w0, R0, w_eq, R_eq, A0, lambda_n, t1,
         R_old, R_new = R_new, R_old
         A_old, A_new = A_new, A_old
 
-    return w_result, I_result, R_result
+    return w_result, A_result, R_result

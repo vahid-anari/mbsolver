@@ -216,8 +216,9 @@ equilibrium value $w_\mathrm{eq}$ and is driven away from it by a pump term
 $\Lambda_n$, and the coherence relaxes toward its equilibrium value $R_\mathrm{eq}$.
 The equilibrium values are distinct from the initial state $w_0$, $R_0$
 (Section~\ref{sec:ic}); the solver takes $w_\mathrm{eq} = w_0$ and
-$R_\mathrm{eq} = R_0$ unless they are given (Section~\ref{sec:code}). We also set the detuning $\Delta = 0$,
-corresponding to exact resonance between the carrier and the atomic transition.
+$R_\mathrm{eq} = R_0$ unless they are given (Section~\ref{sec:code}). The detuning
+$\Delta$ is kept; $\Delta = 0$ is exact resonance between the carrier and the atomic
+transition.
 The full Maxwell--Bloch system is:
 \begin{align}
   \pderiv{w}{t}
@@ -226,7 +227,7 @@ The full Maxwell--Bloch system is:
        + \Lambda_n,
   \label{eq:invSVEA}\\[4pt]
   \pderiv{R}{t}
-    &= - \frac{id}{\hbar}\,A\,w - \frac{R - R_\mathrm{eq}}{T_2},
+    &= i\Delta R - \frac{id}{\hbar}\,A\,w - \frac{R - R_\mathrm{eq}}{T_2},
   \label{eq:cohSVEA}\\[4pt]
   \pderiv{A}{z} + \frac{1}{c}\pderiv{A}{t}
     &= \frac{i\omega\,n_0 d^*}{2\epsilon_0 c}\,R.
@@ -258,7 +259,7 @@ coordinates is:
        + \Lambda_n,
   \label{eq:invRet}\\[4pt]
   \pderiv{R}{\tau}
-    &= - \frac{id}{\hbar}\,A\,w - \frac{R-R_\mathrm{eq}}{T_2},
+    &= i\Delta R - \frac{id}{\hbar}\,A\,w - \frac{R-R_\mathrm{eq}}{T_2},
   \label{eq:cohRet}\\[4pt]
   \pderiv{A}{z}
     &= \frac{i\omega\,n_0 d^*}{2\epsilon_0 c}\,R.
@@ -277,7 +278,7 @@ amplitude to $\hbar/d\T$:
 \begin{equation}
   z' = \frac{z}{L}, \qquad \tau' = \frac{\tau}{\T},
   \qquad T_1' = \frac{T_1}{\T}, \qquad T_2' = \frac{T_2}{\T},
-  \qquad \Lambda_n' = \T\Lambda_n.
+  \qquad \Lambda_n' = \T\Lambda_n, \qquad \Delta' = \T\Delta.
 \end{equation}
 
 To absorb the imaginary unit in the field equation we define the
@@ -324,7 +325,7 @@ units of $\T$:
        + \Lambda_n',
   \label{eq:dimw}\\[8pt]
   \pderiv{R}{\tau'}
-    &= -A'\,w - \frac{R-R_\mathrm{eq}}{T_2'},
+    &= i\Delta' R - A'\,w - \frac{R-R_\mathrm{eq}}{T_2'},
   \label{eq:dimR}\\[8pt]
   \pderiv{A'}{z'}
     &= -\eta R.
@@ -357,6 +358,7 @@ units of $\T$:
   $T_R$                      & Cooperation time (Eq.~\ref{eq:TR})               & $\mathbb{R}^+$ & (s)   \\
   $\eta = \T/T_R$            & Dimensionless coupling parameter                 & $\mathbb{R}^+$ & ---   \\
   $\Lambda_n' = \T\Lambda_n$ & Dimensionless pump rate                          & $\mathbb{R}$   & ---   \\
+  $\Delta' = \T\Delta$       & Dimensionless detuning ($\Delta = \omega - \omega_0$) & $\mathbb{R}$   & ---   \\
   $w_0$, $R_0$               & Initial inversion and coherence                  & $\mathbb{R}$, $\mathbb{C}$ & --- \\
   $w_\mathrm{eq}$, $R_\mathrm{eq}$ & Equilibrium inversion and coherence             & $\mathbb{R}$, $\mathbb{C}$ & --- \\
   \bottomrule
@@ -383,7 +385,8 @@ We now show that under a natural choice of initial and boundary conditions,
 $R$ and $A'$ remain real for all $\tau'$ and $z'$, leading to a significant
 simplification.
 
-Suppose the initial and the equilibrium coherence are real,
+Suppose the carrier is on resonance, $\Delta' = 0$, the initial and the equilibrium
+coherence are real,
 \begin{equation}
   R(z', 0) = R_0 \in \mathbb{R}, \qquad R_\mathrm{eq} \in \mathbb{R},
 \end{equation}
@@ -417,7 +420,8 @@ $\operatorname{Re}(A'R^*) = A'R$, and the Maxwell--Bloch system reduces to:
 \begin{notebox}
   Equations~(\ref{eq:realw})--(\ref{eq:realA}) are entirely real and
   require no complex arithmetic. This is the system solved by
-  \code{mbsolver.two\_level.solve\_1d}. The medium starts from $w_0$, $R_0$
+  \code{mbsolver.two\_level.solve\_1d} on resonance (the default; for $\Delta' \neq 0$
+  see Subsection~\ref{subsec:detuning}). The medium starts from $w_0$, $R_0$
   and relaxes toward $w_\mathrm{eq}$, $R_\mathrm{eq}$; by default these are the
   initial values, $w_\mathrm{eq} = w_0$ and $R_\mathrm{eq} = R_0$, and they can be
   set separately (for example to 0, an empty medium without coherence).
@@ -426,6 +430,61 @@ $\operatorname{Re}(A'R^*) = A'R$, and the Maxwell--Bloch system reduces to:
   $T_2' = T_2'(\tau')$. Section~\ref{sec:code} lists the solver argument
   for each symbol.
 \end{notebox}
+
+\subsection{Off resonance}\label{subsec:detuning}
+
+With a detuning, $\Delta' \neq 0$, the term $i\Delta' R$ makes $R$ and $A'$ complex even for
+real initial, equilibrium and boundary values, and \code{solve\_1d(..., detuning=)} solves
+Eqs.~(\ref{eq:dimw})--(\ref{eq:dimA}) as they stand:
+
+\begin{resultbox}
+\begin{align}
+  \pderiv{w}{\tau'}
+    &= \operatorname{Re}(A'^* R) - \frac{w - w_\mathrm{eq}}{T_1'} + \Lambda_n',
+  \label{eq:detw}\\[8pt]
+  \pderiv{R}{\tau'}
+    &= i\Delta' R - A'\,w - \frac{R-R_\mathrm{eq}}{T_2'},
+  \label{eq:detR}\\[8pt]
+  \pderiv{A'}{z'}
+    &= -\eta R,
+  \label{eq:detA}
+\end{align}
+\end{resultbox}
+with real $w_0$, $R_0$, $w_\mathrm{eq}$, $R_\mathrm{eq}$ and a real boundary field
+$A'(0, \tau')$, as on resonance.
+
+The envelopes are defined relative to the carrier $e^{i(kz - \omega t)}$, so the boundary
+field and the target $R_\mathrm{eq}$ are at the carrier frequency $\omega$, while the medium
+responds at its own frequency $\omega_0$: left alone ($A' = 0$, $T_2' = \infty$) the
+coherence turns as $R = R_0\,e^{i\Delta'\tau'}$, which with the carrier is
+$e^{-i\omega_0 t}$. In general a field $A' = |A'|\,e^{i\varphi}$ has the instantaneous
+frequency
+\begin{equation}
+  \omega - \frac{1}{\T}\pderiv{\varphi}{\tau'}
+  \label{eq:instfreq}
+\end{equation}
+so $-\partial\varphi/\partial\tau'$ is its frequency relative to the carrier (in units of
+$1/\T$), equal to $-\Delta'$ for light at the transition frequency.
+
+The detuning matters only relative to something given at the carrier frequency. The
+substitution $R = \tilde R\,e^{i\Delta'\tau'}$, $A' = \tilde A\,e^{i\Delta'\tau'}$ removes
+$i\Delta' R$ from Eq.~(\ref{eq:detR}) and leaves Eqs.~(\ref{eq:detw}) and (\ref{eq:detA})
+unchanged; what remains is the boundary field $A'(0,\tau')\,e^{-i\Delta'\tau'}$ and the
+target $R_\mathrm{eq}\,e^{-i\Delta'\tau'}$. Without a boundary field and with
+$R_\mathrm{eq} = 0$ the detuning therefore only turns the phases of $R$ and $A'$: $w$ and
+$|A'|^2$ are those of the resonant run. (With the default $R_\mathrm{eq} = R_0 \neq 0$ and
+a finite $T_2'$ the relaxation term is a weak source at the carrier frequency, and the
+result does depend on $\Delta'$.) Changing the sign of $\Delta'$ replaces $R$ and $A'$ by
+their complex conjugates.
+
+\begin{notebox}
+  \code{detuning} is $\Delta' = \T(\omega - \omega_0)$. For \code{detuning=0} (default) the
+  real system (\ref{eq:realw})--(\ref{eq:realA}) is solved as in all earlier versions, and
+  \code{res.R}, \code{res.A} are real. Otherwise they are complex: \code{np.abs(res.A)} is
+  the amplitude, \code{np.angle(res.A)} the phase $\varphi$, and
+  \code{res.intensity} is $|A'|^2$.
+\end{notebox}
+
 % ══════════════════════════════════════════════════════════════════════════════
 \section{Recovering the Physical Fields}
 
@@ -474,7 +533,8 @@ where $m = \bm{m}_{21}\cdot\hat{\bm{b}}$ is the magnetic transition dipole
 matrix element and $\hat{\bm{b}}$ is the magnetic field polarization unit
 vector. Under these replacements the coupling $dE = (m/c)(cB) = mB$ is
 preserved, and the dimensionless
-equations~(\ref{eq:realw})--(\ref{eq:realA}) hold unchanged in form.
+equations~(\ref{eq:realw})--(\ref{eq:realA}), and (\ref{eq:detw})--(\ref{eq:detA}) off
+resonance, hold unchanged in form.
 
 The table below summarises the correspondence between the two cases
 at each stage of the derivation.
@@ -559,8 +619,8 @@ $\nu$, $\Gamma$, $\T$, $L$ and $n_0$ (Section~\ref{sec:code}).
 \begin{notebox}
   Because the dimensionless equations~(\ref{eq:realw})--(\ref{eq:realA})
   depend only on $\eta$, $T_1'$, $T_2'$, $w_0$, $R_0$, $w_\mathrm{eq}$, $R_\mathrm{eq}$,
-  $\Lambda_n'$, and the
-  boundary field $A'(0,\tau')$, the same solver describes both
+  $\Lambda_n'$, the
+  boundary field $A'(0,\tau')$ and, off resonance, $\Delta'$, the same solver describes both
   electric-dipole and magnetic-dipole physics.
 \end{notebox}
 
@@ -651,6 +711,24 @@ or $\Lambda_n$, or a zero-width pulse, between grid points, the profiles are no 
 smooth over a step and the order in $\Delta\tau$ drops to one; a width of a few
 $\Delta\tau$ restores it.
 
+\subsection{Off resonance}
+
+For a detuning $\Delta' \neq 0$ (Subsection~\ref{subsec:detuning}) both schemes are used
+unchanged in complex arithmetic, with $R$ and $A$ complex and
+\[
+  f(\tau, w, R; A) =
+  \begin{pmatrix}
+    \operatorname{Re}(A^* R) - (w - w_\mathrm{eq})/T_1(\tau) + \Lambda_n(\tau) \\
+    i\Delta' R - A w - (R - R_\mathrm{eq})/T_2(\tau)
+  \end{pmatrix},
+\]
+so the rotation $i\Delta' R$ is advanced by RK4 with the rest. The orders are the same,
+and a point costs about 1.5 times a real one. The time step must resolve the detuning,
+$|\Delta'|\,\Delta\tau \ll 1$: the phase error of RK4 per unit time is about
+$\Delta'^5\Delta\tau^4/120$, and beyond $|\Delta'|\,\Delta\tau \approx 2.8$ the step is
+unstable. \code{suggest\_grid} and \code{estimate\_error} take \code{detuning} with the
+other parameters.
+
 \subsection{Accuracy and cost}
 
 One trapezoid point costs three RK4 steps (two sweeps and the last step), about 2.6 times
@@ -740,6 +818,42 @@ On the grid, the explicit (Euler) step in $z'$ of \code{solve\_1d\_adiabatic} an
 $1 + \eta T_2' w\,\Delta z'$ per step, which tends to the exponential as
 $\Delta z' \to 0$ (for the trapezoid scheme see Section~\ref{sec:schemes}).
 
+Off resonance, setting $\partial R/\partial\tau' = 0$ in Eq.~(\ref{eq:detR}) gives
+\begin{equation}
+  R = \ell\,\bigl(R_\mathrm{eq} - T_2'\,A' w\bigr), \qquad
+  \ell = \frac{1}{1 - i\Delta' T_2'} = \frac{1 + i\Delta' T_2'}{1 + \Delta'^2 T_2'^2},
+  \label{eq:Radiabdet}
+\end{equation}
+and
+\begin{align}
+  \pderiv{w}{\tau'}
+    &= \operatorname{Re}(A'^*\ell)\,R_\mathrm{eq}
+       - \frac{T_2'\,|A'|^2}{1 + \Delta'^2 T_2'^2}\, w
+       - \frac{w - w_\mathrm{eq}}{T_1'} + \Lambda_n',
+  \label{eq:adiabwdet}\\[8pt]
+  \pderiv{A'}{z'}
+    &= -\eta\,\ell\,R_\mathrm{eq} + \eta\, T_2'\,\ell\, A' w .
+  \label{eq:adiabAdet}
+\end{align}
+The gain coefficient is now complex, $\eta T_2' w\,\ell$, and a weak field leaves a
+length $z'$ of medium as
+\begin{equation}
+  A'(z') = A'(0)\,
+  \exp\!\left[\frac{\eta T_2' w\,z'}{1 + \Delta'^2 T_2'^2}\,(1 + i\Delta' T_2')\right] :
+  \label{eq:lorentz}
+\end{equation}
+the gain has a Lorentzian line of half width $1/T_2'$, and the phase advances in proportion
+to $\Delta' T_2'$ times the gain, the dispersion of the line. \code{solve\_1d\_adiabatic(..., detuning=)} solves
+Eqs.~(\ref{eq:adiabwdet})--(\ref{eq:adiabAdet}) with the steps described below and
+\[
+  a = \operatorname{Re}(A'^*\ell)\,R_\mathrm{eq} + \frac{w_\mathrm{eq}}{T_1'} + \Lambda_n',
+  \qquad
+  b = \frac{T_2'\,|A'|^2}{1 + \Delta'^2 T_2'^2} + \frac{1}{T_1'} .
+\]
+Here the limit also requires the field to
+change slowly \emph{at the carrier frequency}: light that the medium emits at its own
+frequency turns as $e^{i\Delta'\tau'}$ and is followed only if $|\Delta'|\,T_2' \ll 1$.
+
 The limit breaks down where the coherence has no time to follow: during the first
 few $T_2'$, when the full system still has $R \approx R_0$ while
 Eq.~(\ref{eq:Radiab}) applies the full gain at once, and in bursts faster than
@@ -780,7 +894,8 @@ $\tau'$ and, by default, an explicit step in $z'$; \code{scheme="trapezoid"} sel
 second-order scheme (Section~\ref{sec:schemes}). Its arguments and results map onto
 the symbols as follows (all dimensionless, times in units of $\T$).
 \code{solve\_1d\_adiabatic} (Section~\ref{sec:adiabatic}) takes the same
-arguments (with a finite $T_2'$) and returns the same result.
+arguments (with a finite $T_2'$) and returns the same result. With \code{detuning}
+$\neq 0$ both solve the complex equations of Subsection~\ref{subsec:detuning}.
 
 \begin{center}
 \begin{tabular}{@{}lll@{}}
@@ -794,13 +909,18 @@ arguments (with a finite $T_2'$) and returns the same result.
   $T_1'$, $T_2'$              & \code{t1}, \code{t2} (number or \code{Steps}) & \code{res.t1}, \code{res.t2} \\
   $\Lambda_n'$                & \code{pump} (\code{Pulse}, number, list) & \code{res.pump} \\
   $A'(0,\tau')$               & \code{field\_in}                    & \code{res.field\_in} \\
+  $\Delta'$                   & \code{detuning}                     & \code{res.detuning} \\
   $w(z',\tau')$               & ---                                 & \code{res.w} \\
   Euler / trapezoid scheme    & \code{scheme}                       & --- \\
   $|A'(z',\tau')|^2$          & ---                                 & \code{res.intensity} \\
   $R(z',\tau')$               & ---                                 & \code{res.R} \\
+  $A'(z',\tau')$              & ---                                 & \code{res.A} \\
   \bottomrule
 \end{tabular}
 \end{center}
+
+\code{res.R} and \code{res.A} are real arrays on resonance and complex arrays for
+\code{detuning} $\neq 0$ (Subsection~\ref{subsec:detuning}).
 
 \code{mbsolver.two\_level.scaling(nu, gamma, t0, l, n0)} takes $\nu = \omega/2\pi$,
 $\Gamma$, $\T$, $L$ and $n_0$ in SI units and returns $\eta = \T/T_R$

@@ -4,6 +4,27 @@ Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/m
 Pushing a tag publishes a GitHub Release with that version's notes, and Zenodo
 then gives the release its own DOI.
 
+## 0.13.0 — 2026-12-21
+
+- `two_level.solve_1d(..., detuning=Δ)` and the same in `solve_1d_adiabatic`: a detuning
+  `Δ = (ω − ω0) T0` of the carrier from the transition (a finite number, default 0). The
+  equations are then `dw/dt = Re(A* R) − (w − w_eq)/T1 + Λ`,
+  `dR/dt = i Δ R − A w − (R − R_eq)/T2`, `dA/dz = −η R`, and `res.R`, `res.A` are complex.
+  Both schemes (`"euler"`, `"trapezoid"`) in complex arithmetic, at about 1.5 times the cost
+  of a resonant run; the time step must resolve the detuning (`|Δ| Δt` well below 1).
+- With `detuning=0` (default) the real solvers run as before: results are those of 0.12.0 bit
+  for bit, with real `res.R` and `res.A`.
+- New in the result: `res.A`, the field on the stored planes with its sign (real on resonance,
+  complex off resonance), and `res.detuning`. `res.intensity` is `|A|²`, as before.
+- Adiabatic limit with a detuning: `R = (R_eq − T2 A w) / (1 − i Δ T2)`, so a weak field has
+  the Lorentzian gain `η T2 w / (1 + Δ² T2²)` with its dispersion.
+- `suggest_grid` and `estimate_error` pass `detuning` on to the solver.
+- `two_level.pdf`: the detuning is kept through the derivation; new subsections "Off
+  resonance" (equations, frequency of the emitted field, when the detuning matters), its
+  numerical scheme and its adiabatic limit.
+- New example `examples/two_level/detuned_pulse.py`.
+- `field_in`, `R0` and `R_eq` stay real. The three-level model is unchanged (on resonance).
+
 ## 0.12.0 — 2026-12-16
 
 - `three_level.solve_1d(..., n21_eq=, n31_eq=, n32_eq=, r21_eq=, r31_eq=, r32_eq=)`: the values the

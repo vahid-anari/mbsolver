@@ -70,11 +70,43 @@ plt.show()
 | `field_in` | A(t) at z = 0: a `Pulse`, a number, or `None` |
 | `n_planes` | number of evenly spaced z planes returned (default 2: entrance and exit) |
 | `scheme` | `"euler"` (default) or `"trapezoid"`; see [Numerical schemes](#numerical-schemes) |
+| `detuning` | Δ = (ω − ω0) T0, carrier minus transition frequency (default 0); see [Detuning](#detuning) |
 
 ### Result
 
-`res.time`, `res.z` (positions of the stored planes), `res.intensity`,
-`res.w` and `res.R` (shape `(n_planes, nt)`), `res.pump`, `res.field_in`, `res.t1`, `res.t2`.
+`res.time`, `res.z` (positions of the stored planes), `res.intensity` (`|A|²`),
+`res.w`, `res.R` and `res.A` (shape `(n_planes, nt)`), `res.pump`, `res.field_in`, `res.t1`,
+`res.t2`, `res.detuning`. `res.A` is the field itself, with its sign.
+
+### Detuning
+
+With `detuning=Δ`, the carrier of the field is off the transition by `Δ = (ω − ω0) T0`
+(in units of `1/T0`), and the coherence and the field are complex:
+
+```
+dw/dt = Re(A* R) − (w − w_eq) / T1 + Λ(t)
+dR/dt = i Δ R − A w − (R − R_eq) / T2
+dA/dz = −η R
+```
+
+```python
+import numpy as np
+
+res = solve_1d(t_max=40, nt=4001, nz=101, eta=3.0, w0=1.0, R0=0.0, t1=50.0, t2=2.0,
+               field_in=Pulse(a=1e-3, x0=8, w=0.5), detuning=2.0, scheme="trapezoid")
+amplitude, phase = np.abs(res.A[-1]), np.unwrap(np.angle(res.A[-1]))
+frequency = -np.gradient(phase, res.time)          # of the exit field, relative to the carrier
+```
+
+`res.R` and `res.A` are complex arrays (real ones for `detuning=0`, which runs the real
+solver as before); `res.intensity` is `|A|²`. `field_in` and `R_eq` are at the carrier
+frequency, while the medium responds at its own: a free coherence turns as `exp(iΔt)`, and
+light at the transition frequency has `−d(arg A)/dt = −Δ`. A weak field has the gain
+`η T2 w / (1 + Δ² T2²)`, a Lorentzian line. Without `field_in` and with `R_eq = 0` nothing
+is given at the carrier frequency, and the detuning only turns the phases of `R` and `A`:
+intensity and `w` are those of the resonant run. Both schemes work as on resonance, at
+about 1.5 times the cost; the time step must resolve the detuning (`|Δ| Δt` well below 1).
+`solve_1d_adiabatic`, `suggest_grid` and `estimate_error` take `detuning` too.
 
 ### Numerical schemes
 
@@ -259,11 +291,14 @@ are in units of `t0`.
 
 ## Examples
 
-Two short scripts in [`examples/`](examples) (in the repository, not in the
+Short scripts in [`examples/`](examples) (in the repository, not in the
 PyPI package; they need matplotlib):
 
 - [`examples/two_level/burst.py`](examples/two_level/burst.py): superradiant
   bursts of a fully inverted two-level medium for three couplings η.
+- [`examples/two_level/detuned_pulse.py`](examples/two_level/detuned_pulse.py): a weak
+  pulse through an amplifier on and off resonance: intensity, frequency and spectrum of
+  the exit field.
 - [`examples/three_level/configurations.py`](examples/three_level/configurations.py):
   the Λ, V and ladder configurations side by side, showing the competition for
   a shared level and the ladder's cascade.
