@@ -18,6 +18,11 @@ With a detuning ``Δ = (ω - ω0) T0`` between the carrier and the transition (`
     dR/dt = i Δ R - A w - (R - R_eq) / T2
     dA/dz = -η R
 
+A list of detunings ``Δ_k`` with weights ``g_k`` (``detuning=[...], weights=[...]``) makes
+the medium a set of classes coupled by the one field, ``dA/dz = -η Σ g_k R_k``: an
+inhomogeneously broadened line, for example the velocity classes of a Doppler-broadened
+medium (:func:`doppler_classes`).
+
 :func:`solve_1d` has two numerical schemes: ``"euler"`` (default, first order) and
 ``"trapezoid"`` (second order in z and t, much smaller grids for the same accuracy);
 :func:`suggest_grid` estimates the smallest grid for a given accuracy.
@@ -25,8 +30,10 @@ With a detuning ``Δ = (ω - ω0) T0`` between the carrier and the transition (`
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import numbers
+import warnings
 from dataclasses import dataclass
 from typing import Optional, Sequence, Union
 
@@ -36,14 +43,16 @@ from mbsolver import _grid_error
 from mbsolver._grid_error import ErrorEstimate, GridSuggestion
 from mbsolver.grids import grids_1d
 from mbsolver.profiles import Pulse, Steps, evaluate
-from mbsolver.two_level import _kernel_1d_detuned, _kernel_adiabatic_1d_detuned
+from mbsolver.two_level import (_kernel_1d_classes, _kernel_1d_detuned,
+                                _kernel_adiabatic_1d_detuned)
 from mbsolver.two_level._kernel_1d import solve_kernel
 from mbsolver.two_level._kernel_1d_trapezoid import solve_kernel as _solve_kernel_trapezoid
 from mbsolver.two_level._kernel_adiabatic_1d import solve_kernel as _solve_kernel_adiabatic
 from mbsolver.two_level._kernel_adiabatic_1d_trapezoid import solve_kernel as _solve_kernel_adiabatic_trapezoid
 from mbsolver.two_level.scales import scaling
 
-__all__ = ["ErrorEstimate", "GridSuggestion", "Result", "estimate_error", "scaling", "solve_1d",
+__all__ = ["ErrorEstimate", "GridSuggestion", "Result", "doppler_classes", "estimate_error",
+           "scaling", "solve_1d",
            "solve_1d_adiabatic",
            "suggest_grid"]
 
@@ -67,7 +76,12 @@ class Result:
             for a hand-built result). Real for ``detuning = 0``, complex otherwise:
             ``np.abs(A)`` is the amplitude and ``np.angle(A)`` the phase relative to the
             carrier.
-        detuning: The detuning ``Δ`` of the run.
+        detuning: The detuning ``Δ`` of the run; with classes the array of ``Δ_k``, and then
+            ``w`` and ``R`` are the weighted means ``Σ g_k w_k`` and ``Σ g_k R_k`` (``R`` is
+            the polarization that drives the field).
+        weights: Weights ``g_k`` of the classes (sum 1); ``None`` without classes.
+        w_classes, R_classes: ``w_k`` and ``R_k`` of each class on the stored planes, shape
+            ``(K, n_planes, nt)``; ``None`` unless ``store_classes=True``.
     """
 
     time: np.ndarray
@@ -80,7 +94,10 @@ class Result:
     t2: np.ndarray
     R: Optional[np.ndarray] = None
     A: Optional[np.ndarray] = None
-    detuning: float = 0.0
+    detuning: Union[float, np.ndarray] = 0.0
+    weights: Optional[np.ndarray] = None
+    w_classes: Optional[np.ndarray] = None
+    R_classes: Optional[np.ndarray] = None
 
 
 Profile = Union[None, float, Pulse, Steps]
@@ -105,7 +122,9 @@ def solve_1d(
         field_in: Profile = None,
         n_planes: int = 2,
         scheme: str = "euler",
-        detuning: float = 0.0,
+        detuning: Union[float, Sequence[float]] = 0.0,
+        weights: Optional[Sequence[float]] = None,
+        store_classes: bool = False,
 ) -> Result:
     """Solve the two-level Maxwell-Bloch equations in one dimension.
 
@@ -148,8 +167,23 @@ def solve_1d(
             detuning only turns the phases, ``A, R ∝ exp(i Δ t)``; intensity and ``w`` do not
             depend on it. The time step must resolve ``Δ``: ``|Δ| Δt`` well below 1.
 
+            A sequence of numbers ``Δ_k`` instead makes the medium a set of ``K`` classes,
+            each with its own ``w_k``, ``R_k`` (same initial and equilibrium values, pump and
+            relaxation times), coupled by the one field: ``dA/dz = -η Σ g_k R_k``. ``η`` is
+            that of the whole medium. This is an inhomogeneously broadened line;
+            :func:`doppler_classes` gives ``Δ_k`` and ``g_k`` for a Gaussian velocity
+            distribution. The cost is about ``K`` times that of one detuned run. Evenly
+            spaced classes with spacing ``δ`` rephase at ``t = 2π/δ`` (an artefact of the
+            discrete classes); for 8 or more classes a warning is given when ``t_max``
+            exceeds half of that, unless ``T2`` is shorter than a fifth of it (the coherences
+            have decayed by then).
+        weights: Weights ``g_k`` of the classes (positive numbers, normalised to sum 1);
+            ``None``: equal weights. Only with a sequence ``detuning``.
+        store_classes: Also return ``w_k`` and ``R_k`` of every class
+            (``res.w_classes``, ``res.R_classes``; ``K`` times the memory). Only with classes.
+
     Returns:
-        A :class:`Result`.
+        A :class:`Result`. With classes ``res.w`` and ``res.R`` are the weighted means.
 
     Example:
         >>> res = solve_1d(t_max=200, nt=4000, nz=200, eta=5.0, theta0=0.01,
@@ -159,12 +193,23 @@ def solve_1d(
     _check_scheme(scheme)
     g = _prepare(t_max=t_max, nt=nt, nz=nz, t1=t1, t2=t2, theta0=theta0, w0=w0, R0=R0,
                  w_eq=w_eq, R_eq=R_eq, pump=pump, field_in=field_in, n_planes=n_planes)
-    delta = _finite("detuning", detuning, or_none=False)
+    classes = _classes(detuning, weights, store_classes, float(t_max), float(g["t2_t"].max()))
+    delta = 0.0 if classes else _finite("detuning", detuning, or_none=False)
     args = [g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"], g["w_eq_z"],
             g["R_eq_z"], g["field_t"], g["pump_t"], g["t1_t"], g["t2_t"], float(eta)]
     if scheme == "trapezoid":
         t = g["t"]
         args += [*_profiles(0.5 * (t[1:] + t[:-1]), pump, t1, t2), 2]
+    if classes:
+        deltas, g_k = classes
+        kernel = (_kernel_1d_classes.solve_euler if scheme == "euler"
+                  else _kernel_1d_classes.solve_trapezoid)
+        for k in (6, 8, 9):  # R0, R_eq and the entrance field as complex arrays
+            args[k] = args[k].astype(np.complex128)
+        w, A, R, w_k, R_k = kernel(*args, deltas, g_k, bool(store_classes))
+        extra = dict(w_classes=w_k, R_classes=R_k) if store_classes else {}
+        return dataclasses.replace(_result(g, w, A, R, 0.0), detuning=deltas, weights=g_k,
+                                   **extra)
     if delta == 0.0:
         kernel = solve_kernel if scheme == "euler" else _solve_kernel_trapezoid
     else:
@@ -240,6 +285,9 @@ def solve_1d_adiabatic(
     _check_scheme(scheme)
     if not np.all(np.isfinite(g["t2_t"])):
         raise ValueError("t2 must be finite in the adiabatic limit")
+    if not _is_scalar(detuning):
+        raise ValueError("solve_1d_adiabatic takes one detuning (a number); detuning classes "
+                         "are solved by solve_1d")
     delta = _finite("detuning", detuning, or_none=False)
     if delta == 0.0:
         args = (g["t"], g["dt"], g["z"], g["dz"], g["n_planes"], g["w_z"], g["R_z"],
@@ -305,6 +353,86 @@ def _prepare(*, t_max, nt, nz, t1, t2, theta0, w0, R0, w_eq=None, R_eq=None, pum
                 planes=planes)
 
 
+def doppler_classes(*, sigma: float, n: int, span: float = 3.0, center: float = 0.0):
+    """Detuning classes of a Gaussian (Doppler) line, for ``solve_1d(detuning=, weights=)``.
+
+    ``n`` evenly spaced detunings from ``center - span·sigma`` to ``center + span·sigma`` with
+    weights ``g_k ∝ exp(-(Δ_k - center)² / (2 sigma²))``, normalised to sum 1.
+
+    Args:
+        sigma: Standard deviation of the detuning, ``k σ_v T0`` for a velocity dispersion
+            ``σ_v`` along the line of sight (``k = ω/c``); in units of ``1/T0``. The FWHM of
+            the line is ``2.355 sigma``, and a free polarization decays as
+            ``exp(-sigma² t² / 2)``.
+        n: Number of classes (>= 2).
+        span: Half width of the covered range in units of ``sigma`` (> 0). The weight left
+            out is ``erfc(span / √2)``: 0.3 % for the default 3.
+        center: Detuning of the line centre from the carrier (default 0).
+
+    Returns:
+        ``(detuning, weights)``, two arrays of shape ``(n,)``.
+
+    The spacing ``δ = 2 span sigma / (n - 1)`` sets the time ``2π/δ`` at which the discrete
+    classes rephase; ``n > 2 span sigma t_max / π + 1`` keeps ``t_max`` below half of it
+    (:func:`solve_1d` warns otherwise). The spacing should also be small against the
+    homogeneous width ``1/T2`` where that matters.
+
+    Example:
+        >>> detuning, weights = doppler_classes(sigma=2.0, n=41)
+        >>> res = solve_1d(t_max=15, nt=3001, nz=101, eta=20.0, theta0=1e-3, t1=math.inf,
+        ...                t2=math.inf, scheme="trapezoid", detuning=detuning, weights=weights)
+    """
+    sigma = _finite("sigma", sigma, or_none=False)
+    span = _finite("span", span, or_none=False)
+    center = _finite("center", center, or_none=False)
+    if isinstance(n, bool) or not isinstance(n, numbers.Integral) or n < 2:
+        raise ValueError(f"n must be an integer of at least 2, got {n!r}")
+    if not sigma > 0 or not span > 0:
+        raise ValueError("sigma and span must be positive")
+    x = np.linspace(-span, span, int(n))
+    g = np.exp(-0.5 * x * x)
+    return center + sigma * x, g / g.sum()
+
+
+def _is_scalar(detuning):
+    """Whether ``detuning`` is one value (checked by ``_finite``) rather than classes."""
+    return detuning is None or isinstance(detuning, (numbers.Number, str)) \
+        or np.ndim(detuning) == 0
+
+
+def _classes(detuning, weights, store_classes, t_max, t2_max):
+    """``(Δ_k, g_k)`` as float arrays for a sequence ``detuning``; ``None`` for one value."""
+    if _is_scalar(detuning):
+        if weights is not None:
+            raise ValueError("weights needs a sequence of detunings")
+        if store_classes:
+            raise ValueError("store_classes needs a sequence of detunings")
+        return None
+    if np.ndim(detuning) != 1 or np.size(detuning) == 0:
+        raise ValueError("detuning must be a number or a non-empty one-dimensional sequence")
+    deltas = np.array([_finite("detuning", d, or_none=False) for d in list(detuning)])
+    if weights is None:
+        g = np.full(deltas.size, 1.0 / deltas.size)
+    else:
+        if np.ndim(weights) != 1 or np.size(weights) != deltas.size:
+            raise ValueError(f"weights must have one value per detuning ({deltas.size})")
+        g = np.array([_finite("weights", v, or_none=False) for v in list(weights)])
+        if np.any(g <= 0):
+            raise ValueError("weights must be positive")
+        g = g / g.sum()
+    if deltas.size >= 8:  # a sampled line, not a few separate components
+        steps = np.diff(np.sort(deltas))
+        spacing = steps.mean()
+        # no warning when T2 has damped the coherences by e^-5 at the rephasing time
+        if spacing > 0 and np.all(np.abs(steps - spacing) <= 1e-9 * spacing) \
+                and t_max > math.pi / spacing and 2 * math.pi / spacing < 5 * t2_max:
+            warnings.warn(
+                f"the detuning classes (spacing {spacing:.3g}) rephase at t = "
+                f"{2 * math.pi / spacing:.3g}; t_max = {t_max:g} is beyond half of that. "
+                "Use more classes.", RuntimeWarning, stacklevel=3)
+    return deltas, g
+
+
 def _finite(name, value, or_none=True):
     """``value`` as a float, checked to be a finite real number (not a bool)."""
     if isinstance(value, bool) or not isinstance(value, numbers.Real):
@@ -349,7 +477,7 @@ def suggest_grid(
         adiabatic: Suggest for :func:`solve_1d_adiabatic` instead of :func:`solve_1d`.
         **params: The other arguments of :func:`solve_1d` (``t_max``, ``eta``, ``t1``,
             ``t2``, ``theta0`` or ``w0``/``R0``, ``w_eq``, ``R_eq``, ``pump``, ``field_in``,
-            ``detuning``).
+            ``detuning``, ``weights``).
             ``n_planes`` is ignored (only the exit plane is compared).
 
     Returns:

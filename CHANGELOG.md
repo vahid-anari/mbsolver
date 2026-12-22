@@ -4,6 +4,29 @@ Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/m
 Pushing a tag publishes a GitHub Release with that version's notes, and Zenodo
 then gives the release its own DOI.
 
+## 0.14.0 — 2026-12-21
+
+- Detuning classes in `two_level.solve_1d`: `detuning=[Δ_1, …, Δ_K]` with `weights=[g_1, …, g_K]`
+  makes the medium `K` classes, each with its own `w_k`, `R_k`, coupled by the one field,
+  `dA/dz = −η Σ g_k R_k`. This is an inhomogeneously (for example Doppler) broadened line:
+  the polarization dephases in `T2* ~ 1/σ`, and a long pulse burns a hole in the line. Both
+  schemes, same orders; about `K` times the cost of one detuned run.
+- `two_level.doppler_classes(sigma=, n=, span=3, center=0)`: evenly spaced detunings and
+  Gaussian weights for a line of standard deviation `sigma = k σ_v T0`.
+- With classes `res.w` and `res.R` are the weighted means `Σ g_k w_k`, `Σ g_k R_k`;
+  `res.detuning` and `res.weights` hold `Δ_k` and `g_k` (normalised to sum 1; equal if not
+  given). `store_classes=True` also returns `res.w_classes`, `res.R_classes` of shape
+  `(K, n_planes, nt)`.
+- One class gives the results of `detuning=Δ` (0.13.0) exactly. Runs with a single number
+  `detuning`, and all runs on resonance, are unchanged.
+- A `RuntimeWarning` when 8 or more evenly spaced classes would rephase within the run
+  (`t_max` beyond half of `2π/δ` for spacing `δ`, and `T2` not short enough to damp it).
+- `suggest_grid` and `estimate_error` pass `weights` on. `solve_1d_adiabatic` takes a single
+  detuning only (a `ValueError` for a list).
+- `two_level.pdf`: new subsection "Detuning classes: inhomogeneous broadening", and the
+  scheme with classes.
+- New example `examples/two_level/doppler_burst.py`.
+
 ## 0.13.0 — 2026-12-21
 
 - `two_level.solve_1d(..., detuning=Δ)` and the same in `solve_1d_adiabatic`: a detuning

@@ -70,7 +70,8 @@ plt.show()
 | `field_in` | A(t) at z = 0: a `Pulse`, a number, or `None` |
 | `n_planes` | number of evenly spaced z planes returned (default 2: entrance and exit) |
 | `scheme` | `"euler"` (default) or `"trapezoid"`; see [Numerical schemes](#numerical-schemes) |
-| `detuning` | Δ = (ω − ω0) T0, carrier minus transition frequency (default 0); see [Detuning](#detuning) |
+| `detuning` | Δ = (ω − ω0) T0, carrier minus transition frequency (default 0); see [Detuning](#detuning). A list: detuning classes, see [Doppler broadening](#doppler-broadening) |
+| `weights`, `store_classes` | weights of the detuning classes; whether to return every class |
 
 ### Result
 
@@ -107,6 +108,43 @@ is given at the carrier frequency, and the detuning only turns the phases of `R`
 intensity and `w` are those of the resonant run. Both schemes work as on resonance, at
 about 1.5 times the cost; the time step must resolve the detuning (`|Δ| Δt` well below 1).
 `solve_1d_adiabatic`, `suggest_grid` and `estimate_error` take `detuning` too.
+
+### Doppler broadening
+
+A list of detunings makes the medium a set of classes, each with its own `w_k` and `R_k`,
+all coupled by the one field:
+
+```
+dw_k/dt = Re(A* R_k) − (w_k − w_eq) / T1 + Λ(t)
+dR_k/dt = i Δ_k R_k − A w_k − (R_k − R_eq) / T2
+dA/dz   = −η Σ_k g_k R_k          (Σ g_k = 1)
+```
+
+This is an inhomogeneously broadened line, for example the velocity classes of a gas.
+`doppler_classes` gives the detunings and weights of a Gaussian line of standard deviation
+`sigma = k σ_v T0`:
+
+```python
+import math
+from mbsolver.two_level import doppler_classes, solve_1d
+
+detuning, weights = doppler_classes(sigma=2.0, n=161, span=4)   # Δ_k, g_k
+res = solve_1d(t_max=10, nt=2001, nz=101, eta=20.0, theta0=1e-3, t1=math.inf, t2=math.inf,
+               scheme="trapezoid", detuning=detuning, weights=weights, store_classes=True)
+res.intensity[-1]            # exit intensity
+res.w[-1], res.R[-1]         # weighted means Σ g_k w_k and Σ g_k R_k (the polarization)
+res.w_classes[:, -1, -1]     # inversion of every class at the exit, at t_max
+```
+
+`detuning` and `weights` can be any lists (several components, another line shape);
+weights are normalised, and equal if not given. `η` is that of the whole medium. The run
+costs about `K` times a run with one detuning (0.5 s for 50 classes on a 1001 × 101 grid
+with `"trapezoid"`); memory grows with `K` only with `store_classes=True`.
+
+Evenly spaced classes with spacing `δ` come back into phase at `t = 2π/δ`, which a
+continuous line never does. Keep `t_max` below half of that (`n > 2·span·sigma·t_max/π + 1`
+for `doppler_classes`); `solve_1d` warns otherwise. `solve_1d_adiabatic` takes a single
+detuning only.
 
 ### Numerical schemes
 
@@ -299,6 +337,9 @@ PyPI package; they need matplotlib):
 - [`examples/two_level/detuned_pulse.py`](examples/two_level/detuned_pulse.py): a weak
   pulse through an amplifier on and off resonance: intensity, frequency and spectrum of
   the exit field.
+- [`examples/two_level/doppler_burst.py`](examples/two_level/doppler_burst.py): a
+  superradiant burst from a Doppler-broadened medium for several line widths, and the
+  inversion left in each velocity class.
 - [`examples/three_level/configurations.py`](examples/three_level/configurations.py):
   the Λ, V and ladder configurations side by side, showing the competition for
   a shared level and the ladder's cascade.

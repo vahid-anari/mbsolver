@@ -485,6 +485,68 @@ their complex conjugates.
   \code{res.intensity} is $|A'|^2$.
 \end{notebox}
 
+
+\subsection{Detuning classes: inhomogeneous broadening}\label{subsec:classes}
+
+In a gas the atoms move, and an atom with velocity $v$ along the propagation direction
+sees the field Doppler shifted: for it the detuning is $\Delta - kv$. More generally the
+transition frequency may differ from atom to atom (an inhomogeneously broadened line).
+The medium is then divided into classes $k = 1, \dots, K$ with detunings $\Delta'_k$,
+each holding a fraction $g_k$ of the atoms ($\sum_k g_k = 1$) and described by its own
+inversion $w_k$ and coherence $R_k$. Every class obeys
+Eqs.~(\ref{eq:detw})--(\ref{eq:detR}) with the common field, and the polarization that
+drives the field is the sum over the classes:
+
+\begin{resultbox}
+\begin{align}
+  \pderiv{w_k}{\tau'}
+    &= \operatorname{Re}(A'^* R_k) - \frac{w_k - w_\mathrm{eq}}{T_1'} + \Lambda_n',
+  \label{eq:clsw}\\[8pt]
+  \pderiv{R_k}{\tau'}
+    &= i\Delta'_k R_k - A'\,w_k - \frac{R_k-R_\mathrm{eq}}{T_2'},
+  \label{eq:clsR}\\[8pt]
+  \pderiv{A'}{z'}
+    &= -\eta \sum_{k=1}^{K} g_k R_k .
+  \label{eq:clsA}
+\end{align}
+\end{resultbox}
+Here $\eta$ is that of the whole medium ($n_0$ counts all atoms), so that one class, or
+several classes with the same detuning, give Eqs.~(\ref{eq:detw})--(\ref{eq:detA}) again.
+All classes share $w_0$, $R_0$, $w_\mathrm{eq}$, $R_\mathrm{eq}$, $T_1'$, $T_2'$ and
+$\Lambda_n'$.
+
+For a Maxwellian gas with velocity dispersion $\sigma_v$ along the line of sight the
+detunings are Gaussian, with standard deviation
+\begin{equation}
+  \sigma' = k\,\sigma_v\,\T
+  \label{eq:sigmadoppler}
+\end{equation}
+(a line of full width at half maximum $2\sqrt{2\ln 2}\,\sigma'$), and
+\code{doppler\_classes(sigma=, n=, span=, center=)} returns $K = n$ evenly spaced
+detunings $\Delta'_k$ within $\pm\,\mathrm{span}\cdot\sigma'$ of the line centre with
+\begin{equation}
+  g_k = \frac{e^{-(\Delta'_k - \Delta'_c)^2/2\sigma'^2}}{\sum_j e^{-(\Delta'_j - \Delta'_c)^2/2\sigma'^2}} .
+\end{equation}
+
+Two consequences follow directly from Eqs.~(\ref{eq:clsw})--(\ref{eq:clsA}). Without a
+field and with $T_2' = \infty$ each coherence turns at its own rate,
+$R_k = R_0\,e^{i\Delta'_k\tau'}$, and the polarization dephases,
+\begin{equation}
+  \sum_k g_k R_k \;\approx\; R_0\, e^{i\Delta'_c\tau'}\, e^{-\sigma'^2\tau'^2/2},
+  \label{eq:fid}
+\end{equation}
+in a time $T_2^* \sim 1/\sigma'$ although no single coherence decays. And a field
+that lasts long compared with $T_2'$ saturates only the classes within about
+$1/T_2'$ (or its Rabi frequency) of its own frequency: it burns a hole in the line.
+
+\begin{notebox}
+  The sum (\ref{eq:fid}) over a finite number of evenly spaced classes, spacing
+  $\delta$, is periodic: the classes come back into phase at $\tau' = 2\pi/\delta$,
+  which a continuous line never does. A run must end well before that (or $T_2'$ must
+  have damped the coherences by then): $n > 2\,\mathrm{span}\,\sigma'\tau'_{\max}/\pi + 1$
+  keeps $\tau'_{\max}$ below half the rephasing time, and \code{solve\_1d} warns otherwise.
+\end{notebox}
+
 % ══════════════════════════════════════════════════════════════════════════════
 \section{Recovering the Physical Fields}
 
@@ -729,6 +791,15 @@ $\Delta'^5\Delta\tau^4/120$, and beyond $|\Delta'|\,\Delta\tau \approx 2.8$ the 
 unstable. \code{suggest\_grid} and \code{estimate\_error} take \code{detuning} with the
 other parameters.
 
+With detuning classes (Subsection~\ref{subsec:classes}) each class takes the same RK4 step
+with the common field, and the field steps use the weighted coherence
+$S = \sum_k g_k R_k$ in place of $R$: Eq.~(\ref{eq:eulerA}) with $S_{i-1}^j$, and
+Eq.~(\ref{eq:trapA}) with $S_{i-1}^{j+1} + S_i^{j+1}$, where each fixed-point sweep
+(\ref{eq:fixedpoint}) advances all classes and sums them. The orders are unchanged, the
+cost is $K$ times that of one detuned run, and the working memory does not grow with $K$
+beyond the stored results. The time step must resolve the largest detuning,
+$\max_k|\Delta'_k|\,\Delta\tau \ll 1$.
+
 \subsection{Accuracy and cost}
 
 One trapezoid point costs three RK4 steps (two sweeps and the last step), about 2.6 times
@@ -850,6 +921,9 @@ Eqs.~(\ref{eq:adiabwdet})--(\ref{eq:adiabAdet}) with the steps described below a
   \qquad
   b = \frac{T_2'\,|A'|^2}{1 + \Delta'^2 T_2'^2} + \frac{1}{T_1'} .
 \]
+For detuning classes the gain coefficient becomes
+$\eta T_2' w \sum_k g_k/(1 - i\Delta'_k T_2')$, for a Gaussian line the Voigt profile;
+\code{solve\_1d\_adiabatic} itself takes a single detuning.
 Here the limit also requires the field to
 change slowly \emph{at the carrier frequency}: light that the medium emits at its own
 frequency turns as $e^{i\Delta'\tau'}$ and is followed only if $|\Delta'|\,T_2' \ll 1$.
@@ -910,6 +984,8 @@ $\neq 0$ both solve the complex equations of Subsection~\ref{subsec:detuning}.
   $\Lambda_n'$                & \code{pump} (\code{Pulse}, number, list) & \code{res.pump} \\
   $A'(0,\tau')$               & \code{field\_in}                    & \code{res.field\_in} \\
   $\Delta'$                   & \code{detuning}                     & \code{res.detuning} \\
+  $\Delta'_k$, $g_k$          & \code{detuning} (list), \code{weights} & same names \\
+  $w_k$, $R_k$                & \code{store\_classes}               & \code{res.w\_classes}, \code{.R\_classes} \\
   $w(z',\tau')$               & ---                                 & \code{res.w} \\
   Euler / trapezoid scheme    & \code{scheme}                       & --- \\
   $|A'(z',\tau')|^2$          & ---                                 & \code{res.intensity} \\
@@ -920,7 +996,9 @@ $\neq 0$ both solve the complex equations of Subsection~\ref{subsec:detuning}.
 \end{center}
 
 \code{res.R} and \code{res.A} are real arrays on resonance and complex arrays for
-\code{detuning} $\neq 0$ (Subsection~\ref{subsec:detuning}).
+\code{detuning} $\neq 0$ (Subsection~\ref{subsec:detuning}). With detuning classes
+(Subsection~\ref{subsec:classes}) \code{res.w} and \code{res.R} are the weighted means
+$\sum_k g_k w_k$ and $\sum_k g_k R_k$.
 
 \code{mbsolver.two\_level.scaling(nu, gamma, t0, l, n0)} takes $\nu = \omega/2\pi$,
 $\Gamma$, $\T$, $L$ and $n_0$ in SI units and returns $\eta = \T/T_R$
