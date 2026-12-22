@@ -4,6 +4,15 @@ Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/m
 Pushing a tag publishes a GitHub Release with that version's notes, and Zenodo
 then gives the release its own DOI.
 
+## 0.14.1 — 2026-12-21
+
+- Detuning classes are faster: about 2.8 times with `"trapezoid"` and 1.8 times with `"euler"`
+  (50 classes on a 1001 × 101 grid with `"trapezoid"`: 0.53 s → 0.19 s; 200 classes: 2.1 s →
+  0.75 s; one core of a Linux cloud machine with 256-bit vectors). Within a time step all
+  classes are advanced in one loop on real arrays, which compiles to SIMD instructions. The
+  results are those of 0.14.0 bit for bit (same arithmetic per class, sums in the same order).
+  Runs with a single detuning, and on resonance, are not affected.
+
 ## 0.14.0 — 2026-12-21
 
 - Detuning classes in `two_level.solve_1d`: `detuning=[Δ_1, …, Δ_K]` with `weights=[g_1, …, g_K]`

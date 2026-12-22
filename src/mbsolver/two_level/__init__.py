@@ -172,7 +172,8 @@ def solve_1d(
             relaxation times), coupled by the one field: ``dA/dz = -η Σ g_k R_k``. ``η`` is
             that of the whole medium. This is an inhomogeneously broadened line;
             :func:`doppler_classes` gives ``Δ_k`` and ``g_k`` for a Gaussian velocity
-            distribution. The cost is about ``K`` times that of one detuned run. Evenly
+            distribution. The cost grows in proportion to ``K`` (a class costs a fraction
+            of one detuned run: the classes are advanced with SIMD instructions). Evenly
             spaced classes with spacing ``δ`` rephase at ``t = 2π/δ`` (an artefact of the
             discrete classes); for 8 or more classes a warning is given when ``t_max``
             exceeds half of that, unless ``T2`` is shorter than a fifth of it (the coherences

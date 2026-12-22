@@ -795,9 +795,12 @@ With detuning classes (Subsection~\ref{subsec:classes}) each class takes the sam
 with the common field, and the field steps use the weighted coherence
 $S = \sum_k g_k R_k$ in place of $R$: Eq.~(\ref{eq:eulerA}) with $S_{i-1}^j$, and
 Eq.~(\ref{eq:trapA}) with $S_{i-1}^{j+1} + S_i^{j+1}$, where each fixed-point sweep
-(\ref{eq:fixedpoint}) advances all classes and sums them. The orders are unchanged, the
-cost is $K$ times that of one detuned run, and the working memory does not grow with $K$
-beyond the stored results. The time step must resolve the largest detuning,
+(\ref{eq:fixedpoint}) advances all classes and sums them. The orders are unchanged, and the
+working memory does not grow with $K$ beyond the stored results. The cost grows in
+proportion to $K$; within a time step all classes take the same arithmetic, which is
+written as one loop over the classes on real arrays ($w_k$, $\operatorname{Re}R_k$,
+$\operatorname{Im}R_k$) so that it runs as SIMD instructions, and a class then costs a
+fraction of one detuned run (about a third on a machine with 256-bit vectors). The time step must resolve the largest detuning,
 $\max_k|\Delta'_k|\,\Delta\tau \ll 1$.
 
 \subsection{Accuracy and cost}

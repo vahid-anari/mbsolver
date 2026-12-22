@@ -138,8 +138,10 @@ res.w_classes[:, -1, -1]     # inversion of every class at the exit, at t_max
 
 `detuning` and `weights` can be any lists (several components, another line shape);
 weights are normalised, and equal if not given. `η` is that of the whole medium. The run
-costs about `K` times a run with one detuning (0.5 s for 50 classes on a 1001 × 101 grid
-with `"trapezoid"`); memory grows with `K` only with `store_classes=True`.
+time grows in proportion to `K`, but the classes are advanced side by side with SIMD
+instructions, so a class costs a fraction of a run with one detuning (0.2 s for 50 classes
+and 0.75 s for 200 on a 1001 × 101 grid with `"trapezoid"`, on one core of a Linux cloud
+machine); memory grows with `K` only with `store_classes=True`.
 
 Evenly spaced classes with spacing `δ` come back into phase at `t = 2π/δ`, which a
 continuous line never does. Keep `t_max` below half of that (`n > 2·span·sigma·t_max/π + 1`
